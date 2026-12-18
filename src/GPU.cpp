@@ -20,6 +20,7 @@
 #include <string.h>
 #include "NDS.h"
 #include "GPU.h"
+#include "PerfStats.h"
 
 #include "GPU2D_Soft.h"
 
@@ -1028,6 +1029,7 @@ void StartFrame()
 
 void StartHBlank(u32 line)
 {
+    PerfStats::ScopedTimer scanTimer(PerfStats::Metric::Gpu2DScanline);
     DispStat[0] |= (1<<1);
     DispStat[1] |= (1<<1);
 
@@ -1079,6 +1081,7 @@ void FinishFrame(u32 lines)
 
 void StartScanline(u32 line)
 {
+    PerfStats::ScopedTimer scanTimer(PerfStats::Metric::Gpu2DScanline);
     if (line == 0)
         VCount = 0;
     else if (NextVCount != 0xFFFFFFFF)

@@ -938,7 +938,7 @@ u64 NextTarget()
 {
     s32 maxSlice = Config::SyncSliceCycles;
     if (maxSlice < 32) maxSlice = 32;
-    else if (maxSlice > 1024) maxSlice = 1024;
+    else if (maxSlice > 2048) maxSlice = 2048;
 
     u64 ret = SysTimestamp + maxSlice;
     if (NextEventTimestamp < ret)
@@ -952,6 +952,8 @@ void RunSystem(u64 timestamp)
 
     if (NextEventTimestamp > SysTimestamp)
         return;
+
+    PerfStats::ScopedTimer sysTimer(PerfStats::Metric::SystemEvents);
 
     u32 mask = SchedListMask;
     while (mask)
@@ -995,6 +997,7 @@ u32 RunFrame()
             {
                 if (CPUStop & 0x0FFF)
                 {
+                    PerfStats::ScopedTimer dmaTimer(PerfStats::Metric::DmaTimers);
                     DMAs[0]->Run<ConsoleType>();
                     if (!(CPUStop & 0x80000000)) DMAs[1]->Run<ConsoleType>();
                     if (!(CPUStop & 0x80000000)) DMAs[2]->Run<ConsoleType>();
@@ -1012,7 +1015,10 @@ u32 RunFrame()
                         ARM9->Execute();
                 }
 
-                GPU3D::Run();
+                if (__builtin_expect(GPU3D::NeedsRun(), 0))
+                    GPU3D::Run();
+                else
+                    GPU3D::Timestamp = ARM9Timestamp >> ARM9ClockShift;
             }
             RunTimers(0);
 
@@ -1025,6 +1031,7 @@ u32 RunFrame()
 
                 if (CPUStop & 0x0FFF0000)
                 {
+                    PerfStats::ScopedTimer dmaTimer(PerfStats::Metric::DmaTimers);
                     DMAs[4]->Run<ConsoleType>();
                     DMAs[5]->Run<ConsoleType>();
                     DMAs[6]->Run<ConsoleType>();
@@ -1049,7 +1056,10 @@ u32 RunFrame()
                 RunTimers(1);
             }
 
-            RunSystem(target);
+            if (__builtin_expect(NextEventTimestamp <= target, 0))
+                RunSystem(target);
+            else
+                SysTimestamp = target;
 
             if (CPUStop & 0x40000000)
             {
@@ -1625,6 +1635,8 @@ inline void RunTimers(u32 cpu)
         TimerTimestamp[cpu] = now;
         return;
     }
+
+    PerfStats::ScopedTimer timerTimer(PerfStats::Metric::DmaTimers);
 
     s32 cycles = (s32)(now - TimerTimestamp[cpu]);
     TimerTimestamp[cpu] = now;

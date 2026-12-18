@@ -38,6 +38,12 @@ using namespace Arm64Gen;
 extern "C" void ARM_Ret();
 extern "C" void ARM_FastIndirectJump();
 
+static inline u32 GetJitCycleScale(u32 num)
+{
+    int s = std::clamp(Config::JitCycleScale, 1, 4);
+    return (u32)(num == 0 ? s : std::min(s, 2));
+}
+
 namespace ARMJIT
 {
 
@@ -692,10 +698,7 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
         RegCache.PrepareExit();
 
         if (ConstantCycles)
-        {
-            u32 scale = (Num == 0 && Config::JitCycleScale > 1) ? (u32)std::min(Config::JitCycleScale, 3) : 1;
-            ADD(RCycles, RCycles, ConstantCycles * scale);
-        }
+            ADD(RCycles, RCycles, ConstantCycles * GetJitCycleScale(Num));
 
         if (taken && HasCondTakenDirectLink)
         {
@@ -870,10 +873,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     RegCache.Flush();
 
     if (ConstantCycles)
-    {
-        u32 scale = (Num == 0 && Config::JitCycleScale > 1) ? (u32)std::min(Config::JitCycleScale, 3) : 1;
-        ADD(RCycles, RCycles, ConstantCycles * scale);
-    }
+        ADD(RCycles, RCycles, ConstantCycles * GetJitCycleScale(Num));
 
     if (HasDirectLink)
     {

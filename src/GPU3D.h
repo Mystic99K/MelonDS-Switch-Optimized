@@ -135,6 +135,15 @@ void Write16(u32 addr, u16 val);
 void Write32(u32 addr, u32 val);
 void SyncAsyncGeom();
 
+extern bool GeometryEnabled;
+extern u32 FlushRequest;
+extern u32 GXStat;
+
+inline bool NeedsRun()
+{
+    return GeometryEnabled && !FlushRequest && (GXStat & (1<<27));
+}
+
 class Renderer3D
 {
 public:

@@ -331,19 +331,29 @@ void DoGui(BoxGui::Frame& parent)
             DoCheckbox(settingsFrame, settingsSkewer, "Async SPU mixing (Core 2)", asyncSpu);
             Config::AsyncSPU = asyncSpu;
             {
-                const int sliceValues[] = { 64, 128, 256, 512 };
-                int sliceIdx = 2;
-                for (int i = 0; i < 4; i++)
+                static const int sliceValues[] = { 64, 128, 256, 512, 1024 };
+                static int SliceComboIdx = 2;
+                static int LastSliceComboIdx = -1;
+                if (LastSliceComboIdx == -1)
                 {
-                    if (Config::SyncSliceCycles <= sliceValues[i])
+                    SliceComboIdx = 4;
+                    for (int i = 0; i < 5; i++)
                     {
-                        sliceIdx = i;
-                        break;
+                        if (Config::SyncSliceCycles <= sliceValues[i])
+                        {
+                            SliceComboIdx = i;
+                            break;
+                        }
                     }
+                    LastSliceComboIdx = SliceComboIdx;
                 }
-                if (Config::SyncSliceCycles > 512) sliceIdx = 3;
-                DoCombobox(settingsFrame, settingsSkewer, "CPU sync slice", "64 (Accurate)\0" "128\0" "256 (Fast)\0" "512 (Max)\0", sliceIdx);
-                Config::SyncSliceCycles = sliceValues[sliceIdx];
+                DoCombobox(settingsFrame, settingsSkewer, "CPU sync slice", "64 (Accurate)\0" "128\0" "256 (Fast)\0" "512 (Ultra)\0" "1024 (Max)\0", SliceComboIdx);
+                if (SliceComboIdx != LastSliceComboIdx)
+                {
+                    if (SliceComboIdx < 0 || SliceComboIdx >= 5) SliceComboIdx = 2;
+                    Config::SyncSliceCycles = sliceValues[SliceComboIdx];
+                    LastSliceComboIdx = SliceComboIdx;
+                }
             }
         }
         {
@@ -358,13 +368,20 @@ void DoGui(BoxGui::Frame& parent)
             {
                 DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 128);
                 {
-                    int cycleIdx = Config::JitCycleScale - 1;
-                    if (cycleIdx < 0 || cycleIdx > 2) cycleIdx = 0;
-                    int prevCycleIdx = cycleIdx;
-                    DoCombobox(settingsFrame, settingsSkewer, "JIT timing", "1x Accurate\0" "2x Fast\0" "3x Turbo\0", cycleIdx);
-                    if (cycleIdx != prevCycleIdx)
+                    static int JitScaleComboIdx = 1;
+                    static int LastJitScaleComboIdx = -1;
+                    if (LastJitScaleComboIdx == -1)
                     {
-                        Config::JitCycleScale = cycleIdx + 1;
+                        JitScaleComboIdx = Config::JitCycleScale - 1;
+                        if (JitScaleComboIdx < 0 || JitScaleComboIdx > 3) JitScaleComboIdx = 0;
+                        LastJitScaleComboIdx = JitScaleComboIdx;
+                    }
+                    DoCombobox(settingsFrame, settingsSkewer, "JIT timing", "1x Accurate\0" "2x Fast\0" "3x Turbo\0" "4x Extreme\0", JitScaleComboIdx);
+                    if (JitScaleComboIdx != LastJitScaleComboIdx)
+                    {
+                        if (JitScaleComboIdx < 0 || JitScaleComboIdx > 3) JitScaleComboIdx = 0;
+                        Config::JitCycleScale = JitScaleComboIdx + 1;
+                        LastJitScaleComboIdx = JitScaleComboIdx;
                         ARMJIT::ResetBlockCache();
                     }
                 }

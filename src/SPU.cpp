@@ -875,7 +875,10 @@ void Mix(u32 dummy)
 
 void TransferOutput()
 {
-    SyncAsyncSPU();
+    {
+        PerfStats::ScopedTimer spuWaitTimer(PerfStats::Metric::SpuWait);
+        SyncAsyncSPU();
+    }
     Platform::Mutex_Lock(AudioLock);
     for (u32 i = 0; i < OutputBackbufferWritePosition; i += 2)
     {

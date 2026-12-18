@@ -2462,6 +2462,7 @@ void Run()
 #ifdef __SWITCH__
     if (Config::AsyncGPU3D && AsyncThreadCreated)
     {
+        PerfStats::ScopedTimer pushTimer(PerfStats::Metric::Gpu3DPush);
         s32 cycles = (NDS::ARM9Timestamp >> NDS::ARM9ClockShift) - Timestamp;
         CycleCount -= cycles;
         Timestamp = NDS::ARM9Timestamp >> NDS::ARM9ClockShift;

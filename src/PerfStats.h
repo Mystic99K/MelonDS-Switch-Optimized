@@ -40,6 +40,12 @@ enum class Metric : u32
     GpuDekoSubmit,
     SpuAudio,
     GpuPresent,
+    SystemEvents,
+    Gpu2DScanline,
+    DmaTimers,
+    Gpu3DPush,
+    SpuWait,
+    OtherC1,
     Count
 };
 

@@ -80,32 +80,30 @@ ARM_FastIndirectJump:
     // No callee-saved push/pop; falls back to ARM_Ret on slice end, StopExecution,
     // region change, or cache miss.
     ldr x4, [x1]
+    ldr w5, [RCPU, #ARM_StopExecution_offset]
+    ldr x6, [x2]
     add x4, x4, RCycles, sxtw
     str x4, [x1]
     mov RCycles, wzr
 
-    ldr w5, [RCPU, #ARM_StopExecution_offset]
     cbnz w5, ARM_Ret
-
-    ldr x5, [x2]
-    cmp x4, x5
+    cmp x4, x6
     b.hs ARM_Ret
 
     ldr w0, [RCPU, #ARM_R15_offset]
-    tst RCPSR, #0x20
-    mov w4, #2
-    mov w5, #4
-    csel w4, w4, w5, ne
-    sub w0, w0, w4
-
     ldp w4, w5, [RCPU, #ARM_FastBlockLookupStart_offset]
-    sub w6, w0, w4
-    cmp w6, w5
+    ldr x6, [RCPU, #ARM_FastBlockLookup_offset]
+    tst RCPSR, #0x20
+    sub w7, w0, #2
+    sub w0, w0, #4
+    csel w0, w7, w0, ne
+
+    sub w7, w0, w4
+    cmp w7, w5
     b.hs ARM_Ret
 
-    ldr x4, [RCPU, #ARM_FastBlockLookup_offset]
-    lsr w6, w6, #1
-    ldr x5, [x4, w6, uxtw #3]
+    lsr w7, w7, #1
+    ldr x5, [x6, w7, uxtw #3]
     ldr w7, [RCPU, #ARM_Num_offset]
     orr w0, w0, w7
     lsr x7, x5, #32

@@ -288,8 +288,11 @@ void EndFrame() noexcept
 
     for (size_t i = 0; i < MetricCount; ++i)
     {
-        u64 ticks = 0;
         const auto m = static_cast<Metric>(i);
+        if (m == Metric::OtherC1)
+            continue;
+
+        u64 ticks = 0;
         if (m == Metric::FrameTotal)
         {
             ticks = frameTotalTicks;
@@ -319,6 +322,40 @@ void EndFrame() noexcept
         snap.Metrics[i].LastUs = lastUs;
         snap.Metrics[i].AvgUs = gMetricSumUs[i] * invWindow;
         snap.Metrics[i].PeakUs = gMetricPeakUs[i];
+    }
+
+    // Compute OtherC1 = unaccounted Core 1 time so 100% of FrameTotal is visible.
+    {
+        const size_t idx = static_cast<size_t>(Metric::OtherC1);
+        gEmuMetricTicks[idx] = 0;
+
+        const float accountedUs =
+            snap.Metrics[static_cast<size_t>(Metric::Arm9Cpu)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::Arm7Cpu)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::JitCompile)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::SystemEvents)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::Gpu2DScanline)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::DmaTimers)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::Gpu3DPush)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::Gpu3DWait)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::GpuDekoSubmit)].LastUs +
+            snap.Metrics[static_cast<size_t>(Metric::SpuWait)].LastUs;
+
+        const float otherUs = std::max(0.0f, snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].LastUs - accountedUs);
+
+        if (windowFull)
+            gMetricSumUs[idx] -= gMetricHistoryUs[idx][slot];
+        gMetricHistoryUs[idx][slot] = otherUs;
+        gMetricSumUs[idx] += otherUs;
+        if (gMetricSumUs[idx] < 0.0f)
+            gMetricSumUs[idx] = 0.0f;
+
+        if (otherUs > gMetricPeakUs[idx])
+            gMetricPeakUs[idx] = otherUs;
+
+        snap.Metrics[idx].LastUs = otherUs;
+        snap.Metrics[idx].AvgUs = gMetricSumUs[idx] * invWindow;
+        snap.Metrics[idx].PeakUs = gMetricPeakUs[idx];
     }
 
     const float frameLastUs = snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].LastUs;
@@ -430,6 +467,12 @@ const char* MetricName(Metric metric) noexcept
         case Metric::GpuDekoSubmit: return "GpuDekoSubmit";
         case Metric::SpuAudio:      return "SpuAudio";
         case Metric::GpuPresent:    return "GpuPresent";
+        case Metric::SystemEvents:  return "SysEvents";
+        case Metric::Gpu2DScanline: return "Gpu2DScan";
+        case Metric::DmaTimers:     return "DmaTimers";
+        case Metric::Gpu3DPush:     return "Gpu3DPush";
+        case Metric::SpuWait:       return "SpuWait";
+        case Metric::OtherC1:       return "OtherC1";
         case Metric::Count:         break;
     }
     return "Unknown";
@@ -478,9 +521,9 @@ int FormatHudDetailed(const Snapshot& snap, char* buf, size_t bufSize) noexcept
 
     int written = std::snprintf(
         buf, bufSize,
-        "Frame #%" PRIu64 " | FPS: %.1f (inst %.1f) | Bottleneck: %s (%.1f%%)\n"
+        "Frame #%" PRIu64 " | FPS: %.1f (inst %.1f) | Limit: %s (%.1f%%)\n"
         "Cores: C0 %.1f%% | C1 %.1f%% | C2 %.1f%%\n"
-        "Metric          Last(us)   Avg(us)  Peak(us)\n",
+        "Metric         Avg    Peak | Metric         Avg    Peak\n",
         snap.FrameCount,
         SanitizeNonNeg(snap.Fps),
         SanitizeNonNeg(snap.InstantFps),
@@ -498,15 +541,36 @@ int FormatHudDetailed(const Snapshot& snap, char* buf, size_t bufSize) noexcept
     if (offset >= bufSize)
         return static_cast<int>(bufSize - 1);
 
-    for (size_t i = 0; i < MetricCount; ++i)
+    const size_t half = (MetricCount + 1) / 2;
+    for (size_t row = 0; row < half; ++row)
     {
-        const auto m = static_cast<Metric>(i);
-        const auto& s = snap.Metrics[i];
-        int n = std::snprintf(
-            buf + offset, bufSize - offset,
-            "%-14s %8.1f  %8.1f  %8.1f\n",
-            MetricName(m), SanitizeNonNeg(s.LastUs), SanitizeNonNeg(s.AvgUs), SanitizeNonNeg(s.PeakUs)
-        );
+        const size_t leftIdx = row;
+        const size_t rightIdx = row + half;
+        const auto& sl = snap.Metrics[leftIdx];
+
+        int n = 0;
+        if (rightIdx < MetricCount)
+        {
+            const auto& sr = snap.Metrics[rightIdx];
+            n = std::snprintf(
+                buf + offset, bufSize - offset,
+                "%-11s %6.1f %7.1f | %-11s %6.1f %7.1f\n",
+                MetricName(static_cast<Metric>(leftIdx)),
+                SanitizeNonNeg(sl.AvgUs), SanitizeNonNeg(sl.PeakUs),
+                MetricName(static_cast<Metric>(rightIdx)),
+                SanitizeNonNeg(sr.AvgUs), SanitizeNonNeg(sr.PeakUs)
+            );
+        }
+        else
+        {
+            n = std::snprintf(
+                buf + offset, bufSize - offset,
+                "%-11s %6.1f %7.1f\n",
+                MetricName(static_cast<Metric>(leftIdx)),
+                SanitizeNonNeg(sl.AvgUs), SanitizeNonNeg(sl.PeakUs)
+            );
+        }
+
         if (n < 0)
             break;
         offset += static_cast<size_t>(n);

@@ -954,17 +954,17 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
     if (Config::PerfHudMode > 0 && State == emuState_Running)
     {
         PerfStats::Snapshot snap = PerfStats::GetSnapshot();
-        char hudBuf[1024];
+        char hudBuf[2048];
         if (Config::PerfHudMode == 1)
             PerfStats::FormatHudCompact(snap, hudBuf, sizeof(hudBuf));
         else
             PerfStats::FormatHudDetailed(snap, hudBuf, sizeof(hudBuf));
 
-        const float hudFontSize = TextLineHeight * 0.85f;
+        const float hudFontSize = TextLineHeight * (Config::PerfHudMode == 2 ? 0.78f : 0.85f);
         const float hudOffsetY = 8.f;
         Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, hudFontSize, hudBuf);
-        Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{16.f, 12.f}, DarkColorTransparent);
-        Gfx::DrawText(Gfx::SystemFontStandard, {16.f, hudOffsetY + 6.f}, hudFontSize, WidgetColorBright,
+        Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{20.f, 14.f}, DarkColorTransparent);
+        Gfx::DrawText(Gfx::SystemFontStandard, {18.f, hudOffsetY + 7.f}, hudFontSize, WidgetColorBright,
             Gfx::align_Left, Gfx::align_Left, hudBuf);
     }
 
