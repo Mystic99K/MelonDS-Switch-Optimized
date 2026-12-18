@@ -41,6 +41,7 @@ ARM_Dispatch:
     stp x29, x30, [sp, #80]
 
     mov RCPU, x0
+    mov x26, x2
     ldr RCycles, [RCPU, #ARM_Cycles_offset]
     ldr RCPSR, [RCPU, #ARM_CPSR_offset]
 

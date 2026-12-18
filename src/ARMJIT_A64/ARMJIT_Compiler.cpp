@@ -38,12 +38,6 @@ using namespace Arm64Gen;
 extern "C" void ARM_Ret();
 extern "C" void ARM_FastIndirectJump();
 
-static inline u32 GetJitCycleScale(u32 num)
-{
-    int s = std::clamp(Config::JitCycleScale, 1, 4);
-    return (u32)(num == 0 ? s : std::min(s, 2));
-}
-
 namespace ARMJIT
 {
 
@@ -539,12 +533,8 @@ FixupBranch Compiler::CheckCondition(u32 cond)
 {
     if (cond >= 0x8)
     {
-        LSR(W1, RCPSR, 28);
-        MOVI2R(W2, 1);
-        LSLV(W2, W2, W1);
-        ANDI2R(W2, W2, ARM::ConditionTable[cond], W3);
-
-        return CBZ(W2);
+        _MSR(FIELD_NZCV, EncodeRegTo64(RCPSR));
+        return B((CCFlags)(cond ^ 1));
     }
     else
     {
@@ -698,7 +688,7 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
         RegCache.PrepareExit();
 
         if (ConstantCycles)
-            ADD(RCycles, RCycles, ConstantCycles * GetJitCycleScale(Num));
+            ADD(RCycles, RCycles, ConstantCycles);
 
         if (taken && HasCondTakenDirectLink)
         {
@@ -744,9 +734,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     HasDirectLink = false;
     HasCondTakenDirectLink = false;
     OutgoingLinkTargets.clear();
-
-    if (hasMemInstr)
-        MOVP2R(RMemBase, Num == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);
+    (void)hasMemInstr; // RMemBase (X26) is pinned once per slice in ARM_Dispatch
 
     CompileFunc lastComp = NULL;
     for (int i = 0; i < instrsCount; i++)
@@ -873,7 +861,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     RegCache.Flush();
 
     if (ConstantCycles)
-        ADD(RCycles, RCycles, ConstantCycles * GetJitCycleScale(Num));
+        ADD(RCycles, RCycles, ConstantCycles);
 
     if (HasDirectLink)
     {

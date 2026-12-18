@@ -70,6 +70,10 @@ void JitEnableWrite();
 void JitEnableExecute();
 }
 
+#ifdef __aarch64__
+extern "C" void ARM_Dispatch(ARM* cpu, ARMJIT::JitBlockEntry entry, void* fastMemBase);
+#else
 extern "C" void ARM_Dispatch(ARM* cpu, ARMJIT::JitBlockEntry entry);
+#endif
 
 #endif

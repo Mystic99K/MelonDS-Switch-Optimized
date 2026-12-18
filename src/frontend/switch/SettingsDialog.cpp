@@ -7,9 +7,6 @@
 
 #include "PlatformConfig.h"
 #include "PerfStats.h"
-#ifdef JIT_ENABLED
-#include "ARMJIT.h"
-#endif
 
 #include <string.h>
 
@@ -367,24 +364,6 @@ void DoGui(BoxGui::Frame& parent)
             if (jitEnable)
             {
                 DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 128);
-                {
-                    static int JitScaleComboIdx = 1;
-                    static int LastJitScaleComboIdx = -1;
-                    if (LastJitScaleComboIdx == -1)
-                    {
-                        JitScaleComboIdx = Config::JitCycleScale - 1;
-                        if (JitScaleComboIdx < 0 || JitScaleComboIdx > 3) JitScaleComboIdx = 0;
-                        LastJitScaleComboIdx = JitScaleComboIdx;
-                    }
-                    DoCombobox(settingsFrame, settingsSkewer, "JIT timing", "1x Accurate\0" "2x Fast\0" "3x Turbo\0" "4x Extreme\0", JitScaleComboIdx);
-                    if (JitScaleComboIdx != LastJitScaleComboIdx)
-                    {
-                        if (JitScaleComboIdx < 0 || JitScaleComboIdx > 3) JitScaleComboIdx = 0;
-                        Config::JitCycleScale = JitScaleComboIdx + 1;
-                        LastJitScaleComboIdx = JitScaleComboIdx;
-                        ARMJIT::ResetBlockCache();
-                    }
-                }
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Branch Optimisations", branchOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Literal Optimisations", literalOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Fast Memory", fastMemory);

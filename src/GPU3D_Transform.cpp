@@ -453,9 +453,10 @@ int ClipPolygon(Vertex* vertices, int nverts, int clipstart)
     for (int i = 0; i < nverts; i++)
     {
         int32x4_t position = vld1q_s32(vertices[i].Position);
+        int32x4_t w = vdupq_laneq_s32(position, 3);
 
-        uint32x4_t positiveClip = vcgtq_s32(position, vdupq_n_s32(position[3]));
-        uint32x4_t negativeClip = vcltq_s32(position, vnegq_s32(vdupq_n_s32(position[3])));
+        uint32x4_t positiveClip = vcgtq_s32(position, w);
+        uint32x4_t negativeClip = vcltq_s32(position, vnegq_s32(w));
 
         allOutsidePositive = vandq_u32(positiveClip, allOutsidePositive);
         allOutsideNegative = vandq_u32(negativeClip, allOutsideNegative);
@@ -473,7 +474,7 @@ int ClipPolygon(Vertex* vertices, int nverts, int clipstart)
     }
 
     u64 allInside64 = vreinterpret_u64_u16(vmovn_u32(allInside))[0];
-    if ((allInside64 & 0xFFFFFFFFFFFF) == 0xFFFFFFFFFFFF)
+    if ((allInside64 & 0xFFFFFFFFFFFFULL) == 0xFFFFFFFFFFFFULL)
     {
         // all are inside
         for (int i = clipstart; i < nverts; i++)
@@ -486,14 +487,25 @@ int ClipPolygon(Vertex* vertices, int nverts, int clipstart)
         return nverts;
     }
 
-    // Z clipping
-    nverts = ClipAgainstPlane<2, attribs>(vertices, nverts, clipstart);
+    // Z clipping (skip if all vertices inside Z planes)
+    if ((allInside64 & 0xFFFF00000000ULL) != 0xFFFF00000000ULL)
+    {
+        nverts = ClipAgainstPlane<2, attribs>(vertices, nverts, clipstart);
+        if (nverts == 0) return 0;
+    }
 
-    // Y clipping
-    nverts = ClipAgainstPlane<1, attribs>(vertices, nverts, clipstart);
+    // Y clipping (skip if all vertices inside Y planes)
+    if ((allInside64 & 0x0000FFFF0000ULL) != 0x0000FFFF0000ULL)
+    {
+        nverts = ClipAgainstPlane<1, attribs>(vertices, nverts, clipstart);
+        if (nverts == 0) return 0;
+    }
 
-    // X clipping
-    nverts = ClipAgainstPlane<0, attribs>(vertices, nverts, clipstart);
+    // X clipping (skip if all vertices inside X planes)
+    if ((allInside64 & 0x00000000FFFFULL) != 0x00000000FFFFULL)
+    {
+        nverts = ClipAgainstPlane<0, attribs>(vertices, nverts, clipstart);
+    }
 
     return nverts;
 }

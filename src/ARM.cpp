@@ -667,7 +667,11 @@ void ARMv5::ExecuteJIT()
         __builtin_prefetch(&FastBlockLookup[offset >> 1], 0, 3);
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
+#ifdef __aarch64__
+            ARM_Dispatch(this, block, ARMJIT_Memory::FastMem9Start);
+#else
             ARM_Dispatch(this, block);
+#endif
         else
             ARMJIT::CompileBlock(this);
 
@@ -822,7 +826,11 @@ void ARMv4::ExecuteJIT()
         __builtin_prefetch(&FastBlockLookup[offset >> 1], 0, 3);
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
+#ifdef __aarch64__
+            ARM_Dispatch(this, block, ARMJIT_Memory::FastMem7Start);
+#else
             ARM_Dispatch(this, block);
+#endif
         else
             ARMJIT::CompileBlock(this);
 

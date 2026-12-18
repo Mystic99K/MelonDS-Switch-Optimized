@@ -57,7 +57,6 @@ extern char DSiSDPath[1024];
 extern int RandomizeMAC;
 extern int AsyncGPU3D;
 extern int SyncSliceCycles;
-extern int JitCycleScale;
 extern int AsyncSPU;
 
 #ifdef JIT_ENABLED
