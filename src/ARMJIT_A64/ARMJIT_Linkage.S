@@ -33,18 +33,19 @@ _ARM_DispatchLoop:
 .global ARM_DispatchLoop
 ARM_DispatchLoop:
 #endif
-    stp x19, x20, [sp, #-144]!
+    stp x19, x20, [sp, #-160]!
     stp x21, x22, [sp, #16]
     stp x23, x24, [sp, #32]
     stp x25, x26, [sp, #48]
     stp x27, x28, [sp, #64]
     stp x29, x30, [sp, #80]
 
-    stp x2, x5, [sp, #96]
-    ldr w7, [x0, #ARM_Num_offset]
-    stp w3, w4, [sp, #112]
-    stp w6, w7, [sp, #120]
-    str xzr, [sp, #128]
+    stp x2, x5, [sp, #96]           // [sp+96]  = fastBlockLookup, [sp+104] = jitRXBase
+    stp x6, x7, [sp, #112]          // [sp+112] = timestampPtr,    [sp+120] = targetPtr
+    ldr w8, [x0, #ARM_Num_offset]
+    stp w3, w4, [sp, #128]          // [sp+128] = lookupStart,     [sp+132] = lookupSize
+    str w8, [sp, #136]              // [sp+136] = num
+    str xzr, [sp, #144]             // [sp+144] = chainedExecCount
 
     mov RCPU, x0
     ldr RCycles, [RCPU, #ARM_Cycles_offset]
@@ -61,14 +62,20 @@ _ARM_Ret:
 .global ARM_Ret
 ARM_Ret:
 #endif
-    // Fast-path block chaining: stay in AArch64 assembly while within slice,
-    // no StopExecution, PC in current FastBlockLookup region, and cache hit.
-    ldr w0, [sp, #120]              // cyclesToRun
-    cmp RCycles, w0
-    b.ge .Lexit
+    // Flush RCycles into live *timestampPtr on every block transition so
+    // timers, VCount, DMA, and I/O polling always see up-to-date timestamps.
+    ldp x0, x1, [sp, #112]          // x0 = timestampPtr, x1 = targetPtr
+    ldr x2, [x0]                    // x2 = *timestampPtr
+    add x2, x2, RCycles, sxtw       // x2 += (s64)(s32)RCycles
+    str x2, [x0]                    // *timestampPtr = x2
+    mov RCycles, wzr                // RCycles = 0 (prevents double-add in C++)
 
-    ldr w1, [RCPU, #ARM_StopExecution_offset]
-    cbnz w1, .Lexit
+    ldr w3, [RCPU, #ARM_StopExecution_offset]
+    cbnz w3, .Lexit
+
+    ldr x3, [x1]                    // x3 = live *targetPtr
+    cmp x2, x3
+    b.hs .Lexit
 
     ldr w0, [RCPU, #ARM_R15_offset]
     tst RCPSR, #0x20
@@ -77,7 +84,7 @@ ARM_Ret:
     csel w1, w1, w2, ne
     sub w0, w0, w1                  // w0 = instrAddr
 
-    ldp w1, w2, [sp, #112]          // w1 = lookupStart, w2 = lookupSize
+    ldp w1, w2, [sp, #128]          // w1 = lookupStart, w2 = lookupSize
     sub w3, w0, w1                  // w3 = offset
     cmp w3, w2
     b.hs .Lexit
@@ -85,29 +92,29 @@ ARM_Ret:
     ldp x4, x5, [sp, #96]           // x4 = fastBlockLookup, x5 = jitRXBase
     lsr w3, w3, #1
     ldr x6, [x4, w3, uxtw #3]       // x6 = fastBlockLookup[offset >> 1]
-    ldr w7, [sp, #124]              // w7 = num
+    ldr w7, [sp, #136]              // w7 = num
     orr w0, w0, w7                  // w0 = instrAddr | num
     lsr x7, x6, #32
     cmp x7, w0, uxtw
     b.ne .Lexit
 
-    ldr x8, [sp, #128]
+    ldr x8, [sp, #144]
     add x8, x8, #1
-    str x8, [sp, #128]
+    str x8, [sp, #144]
     add x1, x5, w6, uxtw
     br x1
 
 .Lexit:
     str RCycles, [RCPU, #ARM_Cycles_offset]
     str RCPSR, [RCPU, #ARM_CPSR_offset]
-    ldr x0, [sp, #128]
+    ldr x0, [sp, #144]
 
     ldp x29, x30, [sp, #80]
     ldp x27, x28, [sp, #64]
     ldp x25, x26, [sp, #48]
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #144
+    ldp x19, x20, [sp], #160
 
     ret
 

@@ -309,9 +309,12 @@ static Mutex AsyncMutex;
 static CondVar AsyncCond;
 static Thread AsyncThread;
 static bool AsyncThreadCreated = false;
+static thread_local bool InAsyncGeomWorker = false;
+static bool AsyncMatrixOverflow = false;
 
 static void AsyncGeomThreadFunc(void*)
 {
+    InAsyncGeomWorker = true;
     while (AsyncRunning.load(std::memory_order_acquire))
     {
         u32 head = AsyncHead.load(std::memory_order_relaxed);
@@ -382,6 +385,12 @@ void SyncAsyncGeom()
     while (AsyncHead.load(std::memory_order_acquire) != target)
     {
         asm volatile("yield" ::: "memory");
+    }
+
+    if (AsyncMatrixOverflow)
+    {
+        GXStat |= (1<<15);
+        AsyncMatrixOverflow = false;
     }
 #endif
 }
@@ -809,7 +818,10 @@ static inline void UpdateClipMatrix()
 
 void AddCycles(s32 num)
 {
-    CycleCount += num;
+#ifdef __SWITCH__
+    if (!InAsyncGeomWorker)
+#endif
+        CycleCount += num;
 
     if (VertexPipeline > 0)
     {
@@ -1756,10 +1768,20 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
 
         case 0x11: // push matrix
             VertexPipelineCmdDelayed4();
-            NumPushPopCommands--;
+#ifdef __SWITCH__
+            if (!InAsyncGeomWorker)
+#endif
+                NumPushPopCommands--;
             if (MatrixMode == 0)
             {
-                if (ProjMatrixStackPointer > 0) GXStat |= (1<<15);
+                if (ProjMatrixStackPointer > 0)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 memcpy(ProjMatrixStack, ProjMatrix, 16*4);
                 ProjMatrixStackPointer++;
@@ -1767,7 +1789,14 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
             }
             else if (MatrixMode == 3)
             {
-                if (TexMatrixStackPointer > 0) GXStat |= (1<<15);
+                if (TexMatrixStackPointer > 0)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 memcpy(TexMatrixStack, TexMatrix, 16*4);
                 TexMatrixStackPointer++;
@@ -1775,7 +1804,14 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
             }
             else
             {
-                if (PosMatrixStackPointer > 30) GXStat |= (1<<15);
+                if (PosMatrixStackPointer > 30)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 memcpy(PosMatrixStack[PosMatrixStackPointer & 0x1F], PosMatrix, 16*4);
                 memcpy(VecMatrixStack[PosMatrixStackPointer & 0x1F], VecMatrix, 16*4);
@@ -1787,10 +1823,20 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
 
         case 0x12: // pop matrix
             VertexPipelineCmdDelayed4();
-            NumPushPopCommands--;
+#ifdef __SWITCH__
+            if (!InAsyncGeomWorker)
+#endif
+                NumPushPopCommands--;
             if (MatrixMode == 0)
             {
-                if (ProjMatrixStackPointer == 0) GXStat |= (1<<15);
+                if (ProjMatrixStackPointer == 0)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 ProjMatrixStackPointer--;
                 ProjMatrixStackPointer &= 0x1;
@@ -1800,7 +1846,14 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
             }
             else if (MatrixMode == 3)
             {
-                if (TexMatrixStackPointer == 0) GXStat |= (1<<15);
+                if (TexMatrixStackPointer == 0)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 TexMatrixStackPointer--;
                 TexMatrixStackPointer &= 0x1;
@@ -1813,7 +1866,14 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
                 PosMatrixStackPointer -= offset;
                 PosMatrixStackPointer &= 0x3F;
 
-                if (PosMatrixStackPointer > 30) GXStat |= (1<<15);
+                if (PosMatrixStackPointer > 30)
+                {
+#ifdef __SWITCH__
+                    if (InAsyncGeomWorker) AsyncMatrixOverflow = true;
+                    else
+#endif
+                        GXStat |= (1<<15);
+                }
 
                 memcpy(PosMatrix, PosMatrixStack[PosMatrixStackPointer & 0x1F], 16*4);
                 memcpy(VecMatrix, VecMatrixStack[PosMatrixStackPointer & 0x1F], 16*4);
@@ -2055,9 +2115,14 @@ void ExecuteCommandEntry(const CmdFIFOEntry& entry)
 
         case 0x50: // flush
             VertexPipelineCmdDelayed4();
-            FlushRequest = 1;
-            FlushAttributes = entry.Param & 0x3;
-            CycleCount = 325;
+#ifdef __SWITCH__
+            if (!InAsyncGeomWorker)
+#endif
+            {
+                FlushRequest = 1;
+                FlushAttributes = entry.Param & 0x3;
+                CycleCount = 325;
+            }
             // probably safe to just reset all pipelines
             // but needs checked
             VertexPipeline = 0;
@@ -2412,6 +2477,22 @@ void Run()
 
                 CmdFIFOEntry entry = CmdFIFORead();
 
+                // Execute test commands synchronously on Core 1 so GXStat/test results are exact
+                if (entry.Command == 0x70 || entry.Command == 0x71 || entry.Command == 0x72)
+                {
+                    if (pushed)
+                    {
+                        AsyncTail.store(tail, std::memory_order_release);
+                        pushed = false;
+                    }
+                    SyncAsyncGeom();
+                    ExecuteCommandEntry(entry);
+                    continue;
+                }
+
+                if (entry.Command == 0x11 || entry.Command == 0x12)
+                    NumPushPopCommands--;
+
                 while ((tail - AsyncHead.load(std::memory_order_acquire)) >= kAsyncRingSize)
                 {
                     if (AsyncWaiting.load(std::memory_order_acquire))
@@ -2454,6 +2535,7 @@ void Run()
 
         if (CycleCount <= 0 && CmdPIPE.IsEmpty())
         {
+            GXStat &= ~(1<<27);
             CycleCount = 0;
             if (NumPushPopCommands == 0) GXStat &= ~(1<<14);
             if (NumTestCommands == 0)    GXStat &= ~(1<<0);
