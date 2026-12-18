@@ -468,10 +468,13 @@ void SetCodeProtection(int region, u32 offset, bool protect)
             continue;
 
         u8* states = (u8*)(mapping.Num == 0 ? MappingStatus9 : MappingStatus7);
+        u8 targetState = protect ? memstate_MappedProtected : memstate_MappedRW;
+        u8 curState = states[effectiveAddr >> 12];
+        if (curState == targetState || curState == memstate_Unmapped)
+            continue;
 
-        //printf("%x %d %x %x %x %d\n", effectiveAddr, mapping.Num, mapping.Addr, mapping.LocalOffset, mapping.Size, states[effectiveAddr >> 12]);
-        assert(states[effectiveAddr >> 12] == (protect ? memstate_MappedRW : memstate_MappedProtected));
-        states[effectiveAddr >> 12] = protect ? memstate_MappedProtected : memstate_MappedRW;
+        //printf("%x %d %x %x %x %d\n", effectiveAddr, mapping.Num, mapping.Addr, mapping.LocalOffset, mapping.Size, curState);
+        states[effectiveAddr >> 12] = targetState;
 
 #if defined(__SWITCH__)
         bool success;

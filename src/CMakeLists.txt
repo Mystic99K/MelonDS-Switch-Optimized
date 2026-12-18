@@ -36,6 +36,8 @@ add_library(core STATIC
 	NDS.cpp
 	NDSCart.cpp
 	NDSCart_SRAMManager.cpp
+	PerfStats.cpp
+	PerfStats.h
 	Platform.h
 	ROMList.h
 	RTC.cpp

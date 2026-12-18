@@ -33,6 +33,7 @@
 #include "Wifi.h"
 #include "AREngine.h"
 #include "Platform.h"
+#include "PerfStats.h"
 #include "NDSCart_SRAMManager.h"
 
 #ifdef JIT_ENABLED
@@ -96,6 +97,7 @@ u64 SysTimestamp;
 
 SchedEvent SchedList[Event_MAX];
 u32 SchedListMask;
+u64 NextEventTimestamp = ~0ULL;
 
 u32 CPUStop;
 
@@ -583,6 +585,7 @@ void Reset()
 
     memset(SchedList, 0, sizeof(SchedList));
     SchedListMask = 0;
+    NextEventTimestamp = ~0ULL;
 
     KeyInput = 0x007F03FF;
     KeyCnt = 0;
@@ -798,6 +801,17 @@ bool DoSavestate(Savestate* file)
         u16 tmp = WifiWaitCnt;
         WifiWaitCnt = 0xFFFF;
         SetWifiWaitCnt(tmp); // force timing table update
+
+        u64 earliest = ~0ULL;
+        u32 mask = SchedListMask;
+        while (mask)
+        {
+            int i = __builtin_ctz(mask);
+            mask &= mask - 1;
+            if (SchedList[i].Timestamp < earliest)
+                earliest = SchedList[i].Timestamp;
+        }
+        NextEventTimestamp = earliest;
     }
 
     for (int i = 0; i < 8; i++)
@@ -903,23 +917,25 @@ void RelocateSave(const char* path, bool write)
 
 
 
+static inline void UpdateNextEventTimestamp()
+{
+    u64 earliest = ~0ULL;
+    u32 mask = SchedListMask;
+    while (mask)
+    {
+        int i = __builtin_ctz(mask);
+        mask &= mask - 1;
+        if (SchedList[i].Timestamp < earliest)
+            earliest = SchedList[i].Timestamp;
+    }
+    NextEventTimestamp = earliest;
+}
+
 u64 NextTarget()
 {
     u64 ret = SysTimestamp + kMaxIterationCycles;
-
-    u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
-    {
-        if (!mask) break;
-        if (mask & 0x1)
-        {
-            if (SchedList[i].Timestamp < ret)
-                ret = SchedList[i].Timestamp;
-        }
-
-        mask >>= 1;
-    }
-
+    if (NextEventTimestamp < ret)
+        ret = NextEventTimestamp;
     return ret;
 }
 
@@ -927,21 +943,22 @@ void RunSystem(u64 timestamp)
 {
     SysTimestamp = timestamp;
 
-    u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
-    {
-        if (!mask) break;
-        if (mask & 0x1)
-        {
-            if (SchedList[i].Timestamp <= SysTimestamp)
-            {
-                SchedListMask &= ~(1<<i);
-                SchedList[i].Func(SchedList[i].Param);
-            }
-        }
+    if (NextEventTimestamp > SysTimestamp)
+        return;
 
-        mask >>= 1;
+    u32 mask = SchedListMask;
+    while (mask)
+    {
+        int i = __builtin_ctz(mask);
+        mask &= mask - 1;
+        if (SchedList[i].Timestamp <= SysTimestamp)
+        {
+            SchedListMask &= ~(1<<i);
+            SchedList[i].Func(SchedList[i].Param);
+        }
     }
+
+    UpdateNextEventTimestamp();
 }
 
 template <bool EnableJIT, int ConsoleType>
@@ -979,6 +996,7 @@ u32 RunFrame()
                 }
                 else
                 {
+                    PerfStats::ScopedTimer arm9Timer(PerfStats::Metric::Arm9Cpu);
         #ifdef JIT_ENABLED
                     if (EnableJIT)
                         ARM9->ExecuteJIT();
@@ -1008,6 +1026,7 @@ u32 RunFrame()
                 }
                 else
                 {
+                    PerfStats::ScopedTimer arm7Timer(PerfStats::Metric::Arm7Cpu);
 #ifdef JIT_ENABLED
                     if (EnableJIT)
                         ARM7->ExecuteJIT();
@@ -1056,16 +1075,23 @@ u32 RunFrame()
 
 u32 RunFrame()
 {
+    PerfStats::BeginFrame();
+    u32 res;
+    {
+        PerfStats::ScopedCoreTimer coreTimer(0);
 #ifdef JIT_ENABLED
-    if (Config::JIT_Enable)
-        return NDS::ConsoleType == 1
-            ? RunFrame<true, 1>()
-            : RunFrame<true, 0>();
-    else
+        if (Config::JIT_Enable)
+            res = NDS::ConsoleType == 1
+                ? RunFrame<true, 1>()
+                : RunFrame<true, 0>();
+        else
 #endif
-        return NDS::ConsoleType == 1
-            ? RunFrame<false, 1>()
-            : RunFrame<false, 0>();
+            res = NDS::ConsoleType == 1
+                ? RunFrame<false, 1>()
+                : RunFrame<false, 0>();
+    }
+    PerfStats::EndFrame();
+    return res;
 }
 
 void Reschedule(u64 target)
@@ -1106,13 +1132,20 @@ void ScheduleEvent(u32 id, bool periodic, s32 delay, void (*func)(u32), u32 para
     evt->Param = param;
 
     SchedListMask |= (1<<id);
+    if (evt->Timestamp < NextEventTimestamp)
+        NextEventTimestamp = evt->Timestamp;
 
     Reschedule(evt->Timestamp);
 }
 
 void CancelEvent(u32 id)
 {
-    SchedListMask &= ~(1<<id);
+    if (SchedListMask & (1<<id))
+    {
+        SchedListMask &= ~(1<<id);
+        if (SchedList[id].Timestamp == NextEventTimestamp)
+            UpdateNextEventTimestamp();
+    }
 }
 
 

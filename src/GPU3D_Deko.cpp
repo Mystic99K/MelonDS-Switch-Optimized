@@ -1,6 +1,7 @@
 #include "GPU3D_Deko.h"
 
 #include "GPU2D_Deko.h"
+#include "PerfStats.h"
 
 #include "frontend/switch/Profiler.h"
 #include "frontend/switch/Gfx.h"
@@ -1383,9 +1384,12 @@ void DekoRenderer::RenderFrame()
     EmuCmdBuf.dispatchCompute(256/32, 192, 1);
     EmuCmdBuf.barrier(DkBarrier_Primitives, 0);
 
-    DkCmdList cmdlist = CmdMem.End(EmuCmdBuf);
-    EmuQueue.submitCommands(cmdlist);
-    EmuQueue.flush();
+    {
+        PerfStats::ScopedTimer dekoTimer(PerfStats::Metric::GpuDekoSubmit);
+        DkCmdList cmdlist = CmdMem.End(EmuCmdBuf);
+        EmuQueue.submitCommands(cmdlist);
+        EmuQueue.flush();
+    }
     UploadBuf.LastFlushBuffer = 0;
 
     /*u64 starttime = armGetSystemTick();

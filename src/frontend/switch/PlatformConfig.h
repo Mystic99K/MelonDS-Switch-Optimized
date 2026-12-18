@@ -34,6 +34,7 @@ extern int DirectBoot;
 extern int LimitFramerate;
 
 extern int ShowPerformanceMetrics;
+extern int PerfHudMode;
 
 }
 

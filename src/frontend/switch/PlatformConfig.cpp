@@ -33,6 +33,7 @@ int DirectBoot;
 int LimitFramerate;
 
 int ShowPerformanceMetrics;
+int PerfHudMode;
 
 ConfigEntry PlatformConfigFile[] =
 {
@@ -68,6 +69,7 @@ ConfigEntry PlatformConfigFile[] =
     {"DirectBoot",              0, &DirectBoot,             1, NULL, 0},
 
     {"ShowPerformanceMetrics",  0, &ShowPerformanceMetrics, 0, NULL, 0},
+    {"PerfHudMode",             0, &PerfHudMode,            0, NULL, 0},
 
     {"LimitFramerate",          0, &LimitFramerate,         1, NULL, 0},
 

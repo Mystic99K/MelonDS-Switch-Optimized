@@ -26,6 +26,7 @@
 #include "xxhash/xxhash.h"
 
 #include "Config.h"
+#include "PerfStats.h"
 
 #include "ARMJIT_Internal.h"
 #include "ARMJIT_Memory.h"
@@ -572,6 +573,8 @@ void RetireJitBlock(JitBlock* block)
 
 void CompileBlock(ARM* cpu)
 {
+    PerfStats::ScopedTimer jitCompileTimer(PerfStats::Metric::JitCompile);
+
     bool thumb = cpu->CPSR & 0x20;
 
     if (Config::JIT_MaxBlockSize < 1)
@@ -795,9 +798,9 @@ void CompileBlock(ARM* cpu)
                 bool isBackJump = false;
                 if (hasBranched)
                 {
-                    for (int j = 0; j < i; j++)
+                    for (int j = 0; j <= i; j++)
                     {
-                        if (instrs[i].Addr == target)
+                        if (instrs[j].Addr == target)
                         {
                             isBackJump = true;
                             break;
@@ -953,6 +956,7 @@ void CompileBlock(ARM* cpu)
 
 void InvalidateByAddr(u32 localAddr)
 {
+    PerfStats::RecordJitInvalidation();
     JIT_DEBUGPRINT("invalidating by addr %x\n", localAddr);
 
     AddressRange* region = CodeMemRegions[localAddr >> 27];
@@ -1066,9 +1070,14 @@ void CheckAndInvalidate(u32 addr)
 
 JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr)
 {
+    PerfStats::RecordJitBlockExec();
     u64* entry = &entries[offset / 2];
     if (*entry >> 32 == (addr | num))
+    {
+        PerfStats::RecordJitCacheHit();
         return JITCompiler->AddEntryOffset((u32)*entry);
+    }
+    PerfStats::RecordJitCacheMiss();
     return NULL;
 }
 
@@ -1113,6 +1122,7 @@ template void CheckAndInvalidate<1, ARMJIT_Memory::memregion_NewSharedWRAM_C>(u3
 
 void ResetBlockCache()
 {
+    PerfStats::RecordJitFlush();
     printf("Resetting JIT block cache...\n");
 
     // could be replace through a function which only resets

@@ -10,7 +10,7 @@ endif()
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.14" CACHE STRING "Minimum OS X deployment version")
 
-project(melonDS CXX)
+project(melonDS C CXX ASM)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -121,7 +121,7 @@ if (ENABLE_LTO)
 		add_compile_options(-flto -fPIC)
 		add_link_options(-flto -fuse-linker-plugin -pie)
 	endif()
-	if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT SWITCH)
 		set(CMAKE_AR "gcc-ar")
 		set(CMAKE_RANLIB "gcc-ranlib")
 	elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")

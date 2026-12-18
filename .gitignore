@@ -1,4 +1,5 @@
 build
+build-switch/
 bin
 obj
 *.depend

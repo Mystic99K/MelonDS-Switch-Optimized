@@ -23,6 +23,7 @@
 #include "GPU.h"
 #include "FIFO.h"
 #include "Config.h"
+#include "PerfStats.h"
 
 
 // 3D engine notes
@@ -2244,6 +2245,8 @@ void Run()
         Timestamp = NDS::ARM9Timestamp >> NDS::ARM9ClockShift;
         return;
     }
+
+    PerfStats::ScopedTimer geomTimer(PerfStats::Metric::Gpu3DGeom);
 
     s32 cycles = (NDS::ARM9Timestamp >> NDS::ARM9ClockShift) - Timestamp;
     CycleCount -= cycles;

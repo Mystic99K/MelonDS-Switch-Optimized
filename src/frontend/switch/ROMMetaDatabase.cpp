@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <arm_neon.h>
+#include <unordered_map>
 
 namespace ROMMetaDatabase
 {

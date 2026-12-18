@@ -23,6 +23,7 @@
 #include "NDS.h"
 #include "GPU.h"
 #include "Config.h"
+#include "PerfStats.h"
 
 
 namespace GPU3D
@@ -61,6 +62,8 @@ void SoftRenderer::SetupRenderThread()
         Platform::Semaphore_Reset(Sema_RenderDone);
         Platform::Semaphore_Reset(Sema_RenderStart);
         Platform::Semaphore_Reset(Sema_ScanlineCount);
+        ScanlineDone.store(0, std::memory_order_relaxed);
+        ScanlineWaiter.store(-1, std::memory_order_relaxed);
 
         Platform::Semaphore_Post(Sema_RenderStart);
     }
@@ -126,40 +129,28 @@ void SoftRenderer::TextureLookup(u32 texparam, u32 texpal, s16 s, s16 t, u16* co
     s >>= 4;
     t >>= 4;
 
-    // texture wrapping
-    // TODO: optimize this somehow
-    // testing shows that it's hardly worth optimizing, actually
+    // branchless bitmask/XOR/clamp texture wrapping
+    s32 wmask = width - 1;
+    s32 hmask = height - 1;
 
     if (texparam & (1<<16))
     {
-        if (texparam & (1<<18))
-        {
-            if (s & width) s = (width-1) - (s & (width-1));
-            else           s = (s & (width-1));
-        }
-        else
-            s &= width-1;
+        s32 flip = (texparam & (1<<18)) ? -((s & width) != 0) : 0;
+        s = (s ^ flip) & wmask;
     }
     else
     {
-        if (s < 0) s = 0;
-        else if (s >= width) s = width-1;
+        s = (s < 0) ? 0 : ((s > wmask) ? wmask : s);
     }
 
     if (texparam & (1<<17))
     {
-        if (texparam & (1<<19))
-        {
-            if (t & height) t = (height-1) - (t & (height-1));
-            else            t = (t & (height-1));
-        }
-        else
-            t &= height-1;
+        s32 flip = (texparam & (1<<19)) ? -((t & height) != 0) : 0;
+        t = (t ^ flip) & hmask;
     }
     else
     {
-        if (t < 0) t = 0;
-        else if (t >= height) t = height-1;
+        t = (t < 0) ? 0 : ((t > hmask) ? hmask : t);
     }
 
     u8 alpha0;
@@ -1635,19 +1626,34 @@ void SoftRenderer::RenderPolygons(bool threaded, Polygon** polygons, int npolys)
         ScanlineFinalPass(y-1);
 
         if (threaded)
-            Platform::Semaphore_Post(Sema_ScanlineCount);
+        {
+            ScanlineDone.store(y, std::memory_order_release);
+            int waiter = ScanlineWaiter.load(std::memory_order_acquire);
+            if (waiter >= 0 && y > waiter)
+            {
+                if (ScanlineWaiter.exchange(-1, std::memory_order_acq_rel) >= 0)
+                    Platform::Semaphore_Post(Sema_ScanlineCount);
+            }
+        }
     }
 
     ScanlineFinalPass(191);
 
     if (threaded)
-        Platform::Semaphore_Post(Sema_ScanlineCount);
+    {
+        ScanlineDone.store(192, std::memory_order_release);
+        if (ScanlineWaiter.exchange(-1, std::memory_order_acq_rel) >= 0)
+            Platform::Semaphore_Post(Sema_ScanlineCount);
+    }
 }
 
 void SoftRenderer::VCount144()
 {
     if (RenderThreadRunning.load(std::memory_order_relaxed))
+    {
+        PerfStats::ScopedTimer waitTimer(PerfStats::Metric::Gpu3DWait);
         Platform::Semaphore_Wait(Sema_RenderDone);
+    }
 }
 
 void SoftRenderer::RenderFrame()
@@ -1662,10 +1668,14 @@ void SoftRenderer::RenderFrame()
 
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
+        ScanlineDone.store(0, std::memory_order_relaxed);
+        ScanlineWaiter.store(-1, std::memory_order_relaxed);
+        Platform::Semaphore_Reset(Sema_ScanlineCount);
         Platform::Semaphore_Post(Sema_RenderStart);
     }
     else if (!FrameIdentical)
     {
+        PerfStats::ScopedTimer rasterTimer(PerfStats::Metric::Gpu3DRaster);
         ClearBuffers();
         RenderPolygons(false, &RenderPolygonRAM[0], RenderNumPolygons);
     }
@@ -1683,10 +1693,15 @@ void SoftRenderer::RenderThreadFunc()
         Platform::Semaphore_Wait(Sema_RenderStart);
         if (!RenderThreadRunning) return;
 
+        PerfStats::ScopedCoreTimer coreTimer(1);
+        PerfStats::ScopedTimer rasterTimer(PerfStats::Metric::Gpu3DRaster);
+
         RenderThreadRendering = true;
         if (FrameIdentical)
         {
-            Platform::Semaphore_Post(Sema_ScanlineCount, 192);
+            ScanlineDone.store(192, std::memory_order_release);
+            if (ScanlineWaiter.exchange(-1, std::memory_order_acq_rel) >= 0)
+                Platform::Semaphore_Post(Sema_ScanlineCount);
         }
         else
         {
@@ -1701,10 +1716,22 @@ void SoftRenderer::RenderThreadFunc()
 
 u32* SoftRenderer::GetLine(int line)
 {
-    if (RenderThreadRunning.load(std::memory_order_relaxed))
+    if (RenderThreadRunning.load(std::memory_order_relaxed) && line < 192)
     {
-        if (line < 192)
-            Platform::Semaphore_Wait(Sema_ScanlineCount);
+        if (ScanlineDone.load(std::memory_order_acquire) <= line)
+        {
+            PerfStats::ScopedTimer waitTimer(PerfStats::Metric::Gpu3DWait);
+            while (ScanlineDone.load(std::memory_order_acquire) <= line)
+            {
+                ScanlineWaiter.store(line, std::memory_order_release);
+                if (ScanlineDone.load(std::memory_order_acquire) > line)
+                {
+                    ScanlineWaiter.store(-1, std::memory_order_relaxed);
+                    break;
+                }
+                Platform::Semaphore_Wait(Sema_ScanlineCount);
+            }
+        }
     }
 
     return &ColorBuffer[(line * ScanlineWidth) + FirstPixelOffset];

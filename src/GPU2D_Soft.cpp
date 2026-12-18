@@ -18,6 +18,7 @@
 
 #include "GPU2D_Soft.h"
 #include "GPU.h"
+#include "PerfStats.h"
 
 namespace GPU2D
 {
@@ -170,6 +171,7 @@ u32 SoftRenderer::ColorComposite(int i, u32 val1, u32 val2)
 
 void SoftRenderer::DrawScanline(u32 line, Unit* unit)
 {
+    PerfStats::ScopedTimer gpu2dTimer(PerfStats::Metric::Gpu2D);
     CurUnit = unit;
 
     int stride = GPU3D::CurrentRenderer->Accelerated ? (256*3 + 1) : 256;
@@ -803,18 +805,26 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
 
     if (!GPU3D::CurrentRenderer->Accelerated)
     {
-        for (int i = 0; i < 256; i++)
+        if (CurUnit->BlendCnt != 0)
         {
-            u32 val1 = BGOBJLine[i];
-            u32 val2 = BGOBJLine[256+i];
+            for (int i = 0; i < 256; i++)
+            {
+                u32 val1 = BGOBJLine[i];
+                u32 val2 = BGOBJLine[256+i];
 
-            BGOBJLine[i] = ColorComposite(i, val1, val2);
+                BGOBJLine[i] = ColorComposite(i, val1, val2);
+            }
         }
     }
     else
     {
         if (CurUnit->Num == 0)
         {
+            u32 blendCnt = CurUnit->BlendCnt;
+            u32 bldcnteffect_base = (blendCnt >> 6) & 0x3;
+            bool blend3DBottom = ((blendCnt & 0x01C0) == 0x0140);
+            bool blendTarget0 = (blendCnt & 0x0001) != 0;
+
             for (int i = 0; i < 256; i++)
             {
                 u32 val1 = BGOBJLine[i];
@@ -824,7 +834,7 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
                 u32 flag1 = val1 >> 24;
                 u32 flag2 = val2 >> 24;
 
-                u32 bldcnteffect = (CurUnit->BlendCnt >> 6) & 0x3;
+                u32 bldcnteffect = bldcnteffect_base;
 
                 u32 target1;
                 if      (flag1 & 0x80) target1 = 0x0010;
@@ -836,7 +846,7 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
                 else if (flag2 & 0x40) target2 = 0x0100;
                 else                   target2 = flag2 << 8;
 
-                if (((flag1 & 0xC0) == 0x40) && (CurUnit->BlendCnt & target2))
+                if (((flag1 & 0xC0) == 0x40) && (blendCnt & target2))
                 {
                     // 3D on top, blending
 
@@ -848,15 +858,15 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
                 {
                     // 3D on top, normal/fade
 
-                    if (bldcnteffect == 1)             bldcnteffect = 0;
-                    if (!(CurUnit->BlendCnt & 0x0001)) bldcnteffect = 0;
-                    if (!(WindowMask[i] & 0x20))       bldcnteffect = 0;
+                    if (bldcnteffect == 1)        bldcnteffect = 0;
+                    if (!blendTarget0)            bldcnteffect = 0;
+                    if (!(WindowMask[i] & 0x20))  bldcnteffect = 0;
 
                     BGOBJLine[i]     = val2;
                     BGOBJLine[256+i] = ColorComposite(i, val2, val3);
                     BGOBJLine[512+i] = (bldcnteffect << 24) | (CurUnit->EVY << 8);
                 }
-                else if (((flag2 & 0xC0) == 0x40) && ((CurUnit->BlendCnt & 0x01C0) == 0x0140))
+                else if (((flag2 & 0xC0) == 0x40) && blend3DBottom)
                 {
                     // 3D on bottom, blending
 
@@ -866,7 +876,7 @@ void SoftRenderer::DrawScanline_BGOBJ(u32 line)
                         eva = flag1 & 0x1F;
                         evb = 16 - eva;
                     }
-                    else if (((CurUnit->BlendCnt & target1) && (WindowMask[i] & 0x20)) ||
+                    else if (((blendCnt & target1) && (WindowMask[i] & 0x20)) ||
                             ((flag1 & 0xC0) == 0x80))
                     {
                         eva = CurUnit->EVA;
@@ -976,6 +986,9 @@ void SoftRenderer::DrawBG_3D()
 template<bool mosaic, SoftRenderer::DrawPixel drawPixel>
 void SoftRenderer::DrawBG_Text(u32 line, u32 bgnum)
 {
+#ifdef __aarch64__
+    asm volatile("" : : : "memory");
+#endif
     u16 bgcnt = CurUnit->BGCnt[bgnum];
 
     u32 tilesetaddr, tilemapaddr;

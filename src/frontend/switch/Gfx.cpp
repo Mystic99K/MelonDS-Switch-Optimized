@@ -21,6 +21,7 @@
 #include "mm_vec/mm_vec.h"
 
 #include "CmdMemRing.h"
+#include "PerfStats.h"
 
 namespace Gfx
 {
@@ -696,6 +697,7 @@ void StartFrame()
 
 void EndFrame(Color clearColor, int rotation)
 {
+    PerfStats::ScopedTimer presentTimer(PerfStats::Metric::GpuPresent);
     assert(ScissorStack.size() == 0);
 
     u32 fbPixelWidth, fbPixelHeight;

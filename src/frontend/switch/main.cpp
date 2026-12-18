@@ -15,6 +15,7 @@
 #include "FrontendUtil.h"
 #include "Config.h"
 #include "Platform.h"
+#include "PerfStats.h"
 
 #include "PlatformConfig.h"
 
@@ -65,12 +66,19 @@ void EndSection()
 namespace Overclocking
 {
 
-bool UsePCV;
+bool UsePCV = false;
+bool Available = false;
+bool ClkrstInit = false;
 ClkrstSession Session;
 
 void ApplyOverclock(int setting)
 {
+    if (!Available)
+        return;
+
     const int clockSpeeds[] = { 1020000000, 1224000000, 1581000000, 1785000000, 918000000, 816000000, 714000000 };
+    if (setting < 0 || setting >= (int)(sizeof(clockSpeeds) / sizeof(clockSpeeds[0])))
+        setting = 0;
     printf("applying overclock %d\n", clockSpeeds[setting]);
     if (UsePCV)
         pcvSetClockRate(PcvModule_CpuBus, clockSpeeds[setting]);
@@ -95,27 +103,34 @@ void Init()
     UsePCV = hosversionBefore(8, 0, 0);
     if (UsePCV)
     {
-        pcvInitialize();
+        Available = R_SUCCEEDED(pcvInitialize());
     }
     else
     {
-        clkrstInitialize();
-        clkrstOpenSession(&Session, PcvModuleId_CpuBus, 0);
+        ClkrstInit = R_SUCCEEDED(clkrstInitialize());
+        if (ClkrstInit)
+            Available = R_SUCCEEDED(clkrstOpenSession(&Session, PcvModuleId_CpuBus, 0));
     }
 }
 
 void DeInit()
 {
-    ApplyOverclock(0);
+    if (Available)
+        ApplyOverclock(0);
     if (UsePCV)
     {
-        pcvExit();
+        if (Available)
+            pcvExit();
     }
     else
     {
-        clkrstCloseSession(&Session);
-        clkrstExit();
+        if (Available)
+            clkrstCloseSession(&Session);
+        if (ClkrstInit)
+            clkrstExit();
     }
+    Available = false;
+    ClkrstInit = false;
 }
 
 }
@@ -215,15 +230,10 @@ void AudioOutput(void *args)
 
             if (refillBuf)
             {
+                PerfStats::ScopedCoreTimer coreTimer(2);
                 s16* data = (s16*)AudMemPool + refillBuf->start_sample_offset * 2;
 
-                int nSamples = 0;
-                while (state == emuState_Running && !(nSamples = SPU::ReadOutput(data, 768)))
-                {
-                    svcSleepThread(10000);
-                    state = StateAtomic;
-                }
-
+                int nSamples = SPU::ReadOutput(data, 768);
                 if (nSamples > 0)
                 {
                     u32 last = ((u32*)data)[nSamples - 1];
@@ -309,7 +319,7 @@ void Init()
     audrvVoiceSetMixFactor(&AudioDrv, 0, 1.0f, 1, 1);
     audrvVoiceStart(&AudioDrv, 0);
 
-    threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 0);
+    threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 2);
     threadStart(&AudioThread);
 
     hidGetSixAxisSensorHandles(JoyconSixaxisHandles, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
@@ -375,6 +385,13 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
 
         PlatformKeysHeld |= keysDown;
         PlatformKeysHeld &= ~keysUp;
+
+        if ((PlatformKeysHeld & (HidNpadButton_L | HidNpadButton_R)) == (HidNpadButton_L | HidNpadButton_R)
+            && (keysDown & HidNpadButton_Minus))
+        {
+            Config::PerfHudMode = (Config::PerfHudMode + 1) % 3;
+            PerfStats::SetEnabled(Config::PerfHudMode != 0);
+        }
 
         if ((PlatformKeysHeld & (HidNpadButton_ZL|HidNpadButton_ZR)) == (HidNpadButton_ZL|HidNpadButton_ZR))
         {
@@ -755,6 +772,23 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         Gfx::DrawText(Gfx::SystemFontStandard, {0.f, 0.f}, TextLineHeight, WidgetColorBright, "avg: %.2fms min %.2fms max: %.2fms\n\nprof: %.2fms", averageFrametime, min, max, Profiler::Sum);
     }
 
+    if (Config::PerfHudMode > 0 && State == emuState_Running)
+    {
+        PerfStats::Snapshot snap = PerfStats::GetSnapshot();
+        char hudBuf[1024];
+        if (Config::PerfHudMode == 1)
+            PerfStats::FormatHudCompact(snap, hudBuf, sizeof(hudBuf));
+        else
+            PerfStats::FormatHudDetailed(snap, hudBuf, sizeof(hudBuf));
+
+        const float hudFontSize = TextLineHeight * 0.85f;
+        const float hudOffsetY = Config::ShowPerformanceMetrics ? (TextLineHeight * 4.f + 8.f) : 8.f;
+        Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, hudFontSize, hudBuf);
+        Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{16.f, 12.f}, DarkColorTransparent);
+        Gfx::DrawText(Gfx::SystemFontStandard, {16.f, hudOffsetY + 6.f}, hudFontSize, WidgetColorBright,
+            Gfx::align_Left, Gfx::align_Left, hudBuf);
+    }
+
     Profiler::Clear();
 
     if (State == emuState_Paused)
@@ -938,7 +972,7 @@ extern char ExecutableDir[];
 
 void OnAppletHook(AppletHookType hook, void *param)
 {
-    if (hook == AppletHookType_OnPerformanceMode)
+    if (hook == AppletHookType_OnPerformanceMode || hook == AppletHookType_OnOperationMode)
         Emulation::UpdateScreenLayout();
 
     Overclocking::OnAppletHook(hook);
@@ -948,8 +982,11 @@ int main(int argc, const char* argv[])
 {
     appletLockExit();
 
-    socketInitializeDefault();
-    nxlinkStdio();
+#ifndef NDEBUG
+    bool socketInit = R_SUCCEEDED(socketInitializeDefault());
+    if (socketInit)
+        nxlinkStdio();
+#endif
 
     romfsInit();
     setInitialize();
@@ -967,6 +1004,7 @@ int main(int argc, const char* argv[])
     appletHook(&aptCookie, OnAppletHook, NULL);
 
     Config::Load();
+    PerfStats::SetEnabled(Config::PerfHudMode != 0);
     strcpy(Config::FirmwarePath, "firmware.bin");
     strcpy(Config::BIOS9Path, "bios9.bin");
     strcpy(Config::BIOS7Path, "bios7.bin");
@@ -1069,7 +1107,10 @@ int main(int argc, const char* argv[])
     setExit();
     romfsExit();
 
-    socketExit();
+#ifndef NDEBUG
+    if (socketInit)
+        socketExit();
+#endif
 
     appletUnlockExit();
 

@@ -1,5 +1,6 @@
 #include "GPU2D_Deko.h"
 #include "GPU.h"
+#include "PerfStats.h"
 
 #include <arm_neon.h>
 #include <assert.h>
@@ -598,9 +599,12 @@ void DekoRenderer::DrawScanline(u32 line, Unit* unit)
 
         if (unit->Num == 1)
         {
-            EmuCmdBuf.signalFence(FramebufferReady[GPU::FrontBuffer^1]);
-            EmuQueue.submitCommands(CmdMem.End(EmuCmdBuf));
-            EmuQueue.flush();
+            {
+                PerfStats::ScopedTimer dekoTimer(PerfStats::Metric::GpuDekoSubmit);
+                EmuCmdBuf.signalFence(FramebufferReady[GPU::FrontBuffer^1]);
+                EmuQueue.submitCommands(CmdMem.End(EmuCmdBuf));
+                EmuQueue.flush();
+            }
             UploadBuf.LastFlushBuffer = 0;
 
             CmdBufOpen = false;

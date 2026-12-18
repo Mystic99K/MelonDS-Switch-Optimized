@@ -15,9 +15,10 @@ template<int comp, s32 plane, bool attribs>
 void ClipSegment(Vertex* outbuf, Vertex* vin, Vertex* vout)
 {
     s64 factor_num = vin->Position[3] - (plane*vin->Position[comp]);
-    s32 factor_den = factor_num - (vout->Position[3] - (plane*vout->Position[comp]));
+    s64 factor_den = factor_num - (vout->Position[3] - (plane*vout->Position[comp]));
+    s64 factor = (factor_den != 0) ? ((factor_num << 30) / factor_den) : 0;
 
-#define INTERPOLATE(var)  { outbuf->var = (vin->var + ((vout->var - vin->var) * factor_num) / factor_den); }
+#define INTERPOLATE(var)  { outbuf->var = (vin->var + (((s64)(vout->var - vin->var) * factor) >> 30)); }
 
     if (comp != 0) INTERPOLATE(Position[0]);
     if (comp != 1) INTERPOLATE(Position[1]);

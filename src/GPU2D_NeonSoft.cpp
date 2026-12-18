@@ -2,6 +2,7 @@
 
 #include "NDS.h"
 #include "GPU.h"
+#include "PerfStats.h"
 
 #include <string.h>
 #include <arm_neon.h>
@@ -249,6 +250,7 @@ inline void DrawPixels(u32* bgobjline, uint8x16_t moveMask,
 
 void GPU2D_NeonSoft::DrawScanline(u32 line)
 {
+    PerfStats::ScopedTimer gpu2dTimer(PerfStats::Metric::Gpu2D);
     u32* dst = &Framebuffer[256 * line];
 
     int n3dline = line;

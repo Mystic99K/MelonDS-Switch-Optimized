@@ -223,27 +223,36 @@ Compiler::Compiler()
 #ifdef __SWITCH__
     JitRWBase = aligned_alloc(0x1000, JitMemSize);
 
-    JitRXStart = (u8*)&__start__ - JitMemSize - 0x1000;
     virtmemLock();
     JitRWStart = virtmemFindAslr(JitMemSize, 0x1000);
-    MemoryInfo info = {0};
-    u32 pageInfo = {0};
-    int i = 0;
-    while (JitRXStart != NULL)
+    JitRXStart = NULL;
+    if ((u64)&__start__ > JitMemSize + 0x1000)
     {
-        svcQueryMemory(&info, &pageInfo, (u64)JitRXStart);
-        if (info.type != MemType_Unmapped)
-            JitRXStart = (void*)((u8*)info.addr - JitMemSize - 0x1000);
-        else
-            break;
-        if (i++ > 8)
+        u64 candidate = (u64)&__start__ - JitMemSize - 0x1000;
+        MemoryInfo info = {0};
+        u32 pageInfo = {0};
+        for (int i = 0; i < 16; i++)
         {
-            printf("couldn't find unmapped place for jit memory\n");
-            JitRXStart = NULL;
+            if (R_FAILED(svcQueryMemory(&info, &pageInfo, candidate)))
+                break;
+            if (info.type == MemType_Unmapped && info.addr <= candidate && (info.addr + info.size) >= (candidate + JitMemSize))
+            {
+                JitRXStart = (void*)candidate;
+                break;
+            }
+            if (info.addr <= JitMemSize + 0x1000)
+                break;
+            candidate = info.addr - JitMemSize - 0x1000;
         }
+    }
+    if (JitRXStart == NULL)
+    {
+        // Fallback for modern HOS / Atmosphere ASLR layouts where space below __start__ is unavailable
+        JitRXStart = virtmemFindCodeMemory(JitMemSize, 0x1000);
     }
 
     assert(JitRXStart != NULL);
+    assert(JitRWStart != NULL);
 
     bool succeded = R_SUCCEEDED(svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize));
     assert(succeded);
@@ -681,7 +690,8 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
     {
         RegCache.PrepareExit();
 
-        ADD(RCycles, RCycles, ConstantCycles);
+        if (ConstantCycles)
+            ADD(RCycles, RCycles, ConstantCycles);
         QuickTailCall(X0, ARM_Ret);
     }
 }
@@ -700,6 +710,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     }
 
     JitBlockEntry res = (JitBlockEntry)GetRXPtr();
+    u8* blockStart = (u8*)res;
 
     Thumb = thumb;
     Num = cpu->Num;
@@ -832,10 +843,11 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
     RegCache.Flush();
 
-    ADD(RCycles, RCycles, ConstantCycles);
+    if (ConstantCycles)
+        ADD(RCycles, RCycles, ConstantCycles);
     QuickTailCall(X0, ARM_Ret);
 
-    FlushIcache();
+    FlushIcacheSection(blockStart, (u8*)GetRXPtr());
 
     return res;
 }
@@ -847,10 +859,11 @@ void Compiler::Reset()
     SetCodePtr(0);
     OtherCodeRegion = JitMemMainSize;
 
-    const u32 brk_0 = 0xD4200000;
-
-    for (int i = 0; i < (JitMemMainSize + JitMemSecondarySize) / 4; i++)
-        *(((u32*)GetRWPtr()) + i) = brk_0;
+    const u64 brk_0_pair = 0xD4200000D4200000ULL;
+    u64* dst = (u64*)GetRWPtr();
+    u32 count = (JitMemMainSize + JitMemSecondarySize) / sizeof(u64);
+    for (u32 i = 0; i < count; i++)
+        dst[i] = brk_0_pair;
 }
 
 void Compiler::Comp_AddCycles_C(bool forceNonConstant)

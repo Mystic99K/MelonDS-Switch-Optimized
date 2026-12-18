@@ -18,7 +18,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 #include "Platform.h"
+#include "PerfStats.h"
 #include "NDS.h"
 #include "DSi.h"
 #include "SPU.h"
@@ -601,29 +603,32 @@ void CaptureUnit::Run(s32 sample)
 
 void Mix(u32 dummy)
 {
+    PerfStats::ScopedTimer spuTimer(PerfStats::Metric::SpuAudio);
+
     s32 left = 0, right = 0;
     s32 leftoutput = 0, rightoutput = 0;
 
     if (Cnt & (1<<15))
     {
-        s32 ch0 = Channels[0]->DoRun();
-        s32 ch1 = Channels[1]->DoRun();
-        s32 ch2 = Channels[2]->DoRun();
-        s32 ch3 = Channels[3]->DoRun();
+        s32 ch0 = (Channels[0]->Cnt & (1<<31)) ? Channels[0]->DoRun() : 0;
+        s32 ch1 = (Channels[1]->Cnt & (1<<31)) ? Channels[1]->DoRun() : 0;
+        s32 ch2 = (Channels[2]->Cnt & (1<<31)) ? Channels[2]->DoRun() : 0;
+        s32 ch3 = (Channels[3]->Cnt & (1<<31)) ? Channels[3]->DoRun() : 0;
 
         // TODO: addition from capture registers
-        Channels[0]->PanOutput(ch0, left, right);
-        Channels[2]->PanOutput(ch2, left, right);
+        if (ch0) Channels[0]->PanOutput(ch0, left, right);
+        if (ch2) Channels[2]->PanOutput(ch2, left, right);
 
-        if (!(Cnt & (1<<12))) Channels[1]->PanOutput(ch1, left, right);
-        if (!(Cnt & (1<<13))) Channels[3]->PanOutput(ch3, left, right);
+        if (ch1 && !(Cnt & (1<<12))) Channels[1]->PanOutput(ch1, left, right);
+        if (ch3 && !(Cnt & (1<<13))) Channels[3]->PanOutput(ch3, left, right);
 
         for (int i = 4; i < 16; i++)
         {
             Channel* chan = Channels[i];
+            if (!(chan->Cnt & (1<<31))) continue;
 
             s32 channel = chan->DoRun();
-            chan->PanOutput(channel, left, right);
+            if (channel) chan->PanOutput(channel, left, right);
         }
 
         // sound capture
@@ -631,23 +636,13 @@ void Mix(u32 dummy)
 
         if (Capture[0]->Cnt & (1<<7))
         {
-            s32 val = left;
-
-            val >>= 8;
-            if      (val < -0x8000) val = -0x8000;
-            else if (val > 0x7FFF)  val = 0x7FFF;
-
+            s32 val = std::clamp<s32>(left >> 8, -0x8000, 0x7FFF);
             Capture[0]->Run(val);
         }
 
         if (Capture[1]->Cnt & (1<<7))
         {
-            s32 val = right;
-
-            val >>= 8;
-            if      (val < -0x8000) val = -0x8000;
-            else if (val > 0x7FFF)  val = 0x7FFF;
-
+            s32 val = std::clamp<s32>(right >> 8, -0x8000, 0x7FFF);
             Capture[1]->Run(val);
         }
 
@@ -709,12 +704,8 @@ void Mix(u32 dummy)
     leftoutput = ((s64)leftoutput * MasterVolume) >> 7;
     rightoutput = ((s64)rightoutput * MasterVolume) >> 7;
 
-    leftoutput >>= 8;
-    if      (leftoutput < -0x8000) leftoutput = -0x8000;
-    else if (leftoutput > 0x7FFF)  leftoutput = 0x7FFF;
-    rightoutput >>= 8;
-    if      (rightoutput < -0x8000) rightoutput = -0x8000;
-    else if (rightoutput > 0x7FFF)  rightoutput = 0x7FFF;
+    leftoutput = std::clamp<s32>(leftoutput >> 8, -0x8000, 0x7FFF);
+    rightoutput = std::clamp<s32>(rightoutput >> 8, -0x8000, 0x7FFF);
 
     // OutputBufferFrame can never get full because it's
     // transfered to OutputBuffer at the end of the frame

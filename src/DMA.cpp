@@ -17,10 +17,16 @@
 */
 
 #include <stdio.h>
+#include <string.h>
+#include <algorithm>
 #include "NDS.h"
 #include "DSi.h"
 #include "DMA.h"
 #include "GPU.h"
+#ifdef JIT_ENABLED
+#include "ARMJIT.h"
+#include "ARMJIT_Memory.h"
+#endif
 
 
 
@@ -268,6 +274,53 @@ void DMA::Run9()
             IterCount -= count;
             RemCount -= count;
             CurSrcAddr += (count * SrcAddrInc) << 2;
+        }
+        else if (SrcAddrInc == 1 && DstAddrInc == 1 &&
+                 (CurSrcAddr >> 24) == 0x02 && (CurDstAddr >> 24) == 0x02 &&
+                 unitcycles > 0 && !Stall)
+        {
+            u32 count = (NDS::ARM9Target - NDS::ARM9Timestamp) / (unitcycles << NDS::ARM9ClockShift);
+            count = std::max<u32>(count, 1);
+            count = std::min<u32>(count, IterCount);
+
+            u32 srcOff = CurSrcAddr & NDS::MainRAMMask & ~3u;
+            u32 dstOff = CurDstAddr & NDS::MainRAMMask & ~3u;
+            u32 bytes = count << 2;
+            u32 ramSize = NDS::MainRAMMask + 1;
+
+            if (srcOff + bytes <= ramSize && dstOff + bytes <= ramSize &&
+                !((dstOff < srcOff + bytes) && (srcOff < dstOff + bytes)))
+            {
+                memcpy(&NDS::MainRAM[dstOff], &NDS::MainRAM[srcOff], bytes);
+#ifdef JIT_ENABLED
+                for (u32 off = 0; off < bytes; off += 4)
+                    ARMJIT::CheckAndInvalidate<0, ARMJIT_Memory::memregion_MainRAM>(CurDstAddr + off);
+#endif
+                NDS::ARM9Timestamp += (unitcycles << NDS::ARM9ClockShift) * count;
+                IterCount -= count;
+                RemCount -= count;
+                CurSrcAddr += bytes;
+                CurDstAddr += bytes;
+            }
+            else
+            {
+                while (IterCount > 0 && !Stall)
+                {
+                    NDS::ARM9Timestamp += (unitcycles << NDS::ARM9ClockShift);
+
+                    if (ConsoleType == 1)
+                        DSi::ARM9Write32(CurDstAddr, DSi::ARM9Read32(CurSrcAddr));
+                    else
+                        NDS::ARM9Write32(CurDstAddr, NDS::ARM9Read32(CurSrcAddr));
+
+                    CurSrcAddr += SrcAddrInc<<2;
+                    CurDstAddr += DstAddrInc<<2;
+                    IterCount--;
+                    RemCount--;
+
+                    if (NDS::ARM9Timestamp >= NDS::ARM9Target) break;
+                }
+            }
         }
         else
         {

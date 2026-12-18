@@ -1,5 +1,5 @@
 if(DEFINED ENV{DEVKITPRO})
-	set(DEVKITPRO $ENV{DEVKITPRO})
+	file(TO_CMAKE_PATH "$ENV{DEVKITPRO}" DEVKITPRO)
 else()
 	message(FATAL_ERROR "Could not find DEVKITPRO in environment")
 endif()
@@ -41,13 +41,13 @@ function(create_devkit DEVKIT)
 endfunction()
 
 if(DEFINED ENV{LIBNX})
-	set(LIBNX $ENV{LIBNX})
+	file(TO_CMAKE_PATH "$ENV{LIBNX}" LIBNX)
 else()
 	set(LIBNX ${DEVKITPRO}/libnx)
 endif()
 
 set(cross_prefix aarch64-none-elf-)
-set(arch_flags "-mtune=cortex-a57 -ffunction-sections -march=armv8-a+crc+crypto -mtp=soft -fPIE")
+set(arch_flags "-mcpu=cortex-a57 -mtune=cortex-a57 -fno-math-errno -fno-semantic-interposition -ffunction-sections -mtp=soft -fPIE")
 set(inc_flags "-I${LIBNX}/include -I${DEVKITPRO}/portlibs/switch/include ${arch_flags}")
 set(link_flags "${gdb_link} -L${LIBNX}/lib -L${DEVKITPRO}/portlibs/switch/lib -specs=${LIBNX}/switch.specs ${arch_flags}")
 
@@ -61,9 +61,9 @@ create_devkit(A64)
 
 set(CMAKE_FIND_ROOT_PATH ${DEVKITA64}/${CMAKE_LIBRARY_ARCHITECTURE} ${DEVKITPRO}/portlibs/switch)
 
-find_program(ELF2NRO elf2nro)
-find_program(NACPTOOL nacptool)
-find_program(UAM uam)
+find_program(ELF2NRO elf2nro HINTS "${DEVKITPRO}/tools/bin")
+find_program(NACPTOOL nacptool HINTS "${DEVKITPRO}/tools/bin")
+find_program(UAM uam HINTS "${DEVKITPRO}/tools/bin")
 
 function(compile_shader stage relativepath)
 	get_filename_component(filename ${relativepath} NAME_WE)

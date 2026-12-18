@@ -137,7 +137,10 @@ private:
                 // this seems to be a proper division on hardware :/
                 // I haven't been able to find cases that produce imperfect output
                 if (den == 0) yfactor = 0;
-                else          yfactor = (s32)(num / den);
+                else if ((u64)num <= 0xFFFFFFFFULL && den > 0)
+                    yfactor = (u32)num / (u32)den;
+                else
+                    yfactor = (s32)(num / den);
             }
         }
 
@@ -512,5 +515,7 @@ private:
     Platform::Semaphore* Sema_RenderStart;
     Platform::Semaphore* Sema_RenderDone;
     Platform::Semaphore* Sema_ScanlineCount;
+    std::atomic<int> ScanlineDone{0};
+    std::atomic<int> ScanlineWaiter{-1};
 };
 }

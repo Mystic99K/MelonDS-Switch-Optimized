@@ -6,6 +6,7 @@
 #include "main.h"
 
 #include "PlatformConfig.h"
+#include "PerfStats.h"
 
 #include <string.h>
 
@@ -250,6 +251,37 @@ void DoCombobox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
     }
 }
 
+bool DoActionButton(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name, bool first = false)
+{
+    BoxGui::Frame settingFrame{parent, skewer.Spit({parent.Area.Size.X, UIRowHeight}, Gfx::align_Right),
+        {5.f, 5.f}, {5.f, 5.f}};
+
+    bool selected = BoxGui::InputElement(settingFrame, BoxGui::MakeUniqueName(SettingsPrefix, BoxGui::MakeUniqueName(name, 0)));
+    bool triggered = selected && BoxGui::ConfirmPressed();
+    if (selected)
+    {
+        KeyExplanation::Explain(KeyExplanation::button_A, "Run");
+    }
+
+    Gfx::DrawRectangle(settingFrame.Area.Position - Gfx::Vector2f{0.f, 5.f}, settingFrame.Area.Size + Gfx::Vector2f{0.f, 5.f*2.f}, WidgetColorBright, true);
+    if (selected)
+        Gfx::DrawRectangle(settingFrame.Area.Position, settingFrame.Area.Size, WidgetColorVibrant);
+
+    BoxGui::Skewer settingSkewer{settingFrame, settingFrame.Area.Size.Y/2.f, BoxGui::direction_Horizontal};
+    settingSkewer.AlignLeft(20.f);
+    Gfx::DrawText(Gfx::SystemFontStandard, settingSkewer.CurrentPosition(), TextLineHeight, DarkColor,
+        Gfx::align_Left, Gfx::align_Center, name);
+
+    if (!first)
+    {
+        Gfx::DrawRectangle(settingFrame.Area.Position + Gfx::Vector2f{10.f, -(5.f + 1.f)},
+            {settingFrame.Area.Size.X - 2*10.f, 2.f},
+            SeparatorColor);
+    }
+
+    return triggered;
+}
+
 void SectionHeader(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name)
 {
     const float height = TextLineHeight * 2.f;
@@ -324,6 +356,12 @@ void DoGui(BoxGui::Frame& parent)
             bool showPerformanceMetrics = Config::ShowPerformanceMetrics;
             DoCheckbox(settingsFrame, settingsSkewer, "Show performance metrics", showPerformanceMetrics);
             Config::ShowPerformanceMetrics = showPerformanceMetrics;
+            DoCombobox(settingsFrame, settingsSkewer, "Performance HUD", "Off\0Compact FPS\0Detailed Bottleneck Stats\0", Config::PerfHudMode);
+            PerfStats::SetEnabled(Config::PerfHudMode != 0);
+            if (DoActionButton(settingsFrame, settingsSkewer, "Dump Perf Stats to SD"))
+            {
+                PerfStats::DumpReportToFile("sdmc:/switch/melonDS/perf_stats.txt");
+            }
         }
         {
             SectionHeader(settingsFrame, settingsSkewer, "Screens");
