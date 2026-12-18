@@ -19,11 +19,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <atomic>
 #ifdef __aarch64__
 #include <arm_neon.h>
 #endif
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 #include "Platform.h"
 #include "PerfStats.h"
+#include "Config.h"
 #include "NDS.h"
 #include "DSi.h"
 #include "SPU.h"
@@ -84,6 +89,91 @@ u16 Bias;
 Channel* Channels[16];
 CaptureUnit* Capture[2];
 
+static void MixSample();
+
+#ifdef __SWITCH__
+alignas(64) static std::atomic<u32> AsyncMixRequested{0};
+alignas(64) static std::atomic<u32> AsyncMixDone{0};
+static std::atomic<bool> AsyncSPURunning{false};
+static std::atomic<bool> AsyncSPUWaiting{false};
+static Mutex AsyncSPUMutex;
+static CondVar AsyncSPUCond;
+static Thread AsyncSPUThread;
+static bool AsyncSPUCreated = false;
+
+static void AsyncSPUThreadFunc(void*)
+{
+    while (AsyncSPURunning.load(std::memory_order_acquire))
+    {
+        u32 done = AsyncMixDone.load(std::memory_order_relaxed);
+        u32 req = AsyncMixRequested.load(std::memory_order_acquire);
+
+        if (done != req)
+        {
+            PerfStats::ScopedCoreTimer coreTimer(2);
+            PerfStats::ScopedTimer spuTimer(PerfStats::Metric::SpuAudio);
+
+            do
+            {
+                while (done != req)
+                {
+                    MixSample();
+                    done++;
+                }
+                AsyncMixDone.store(done, std::memory_order_release);
+                req = AsyncMixRequested.load(std::memory_order_acquire);
+            } while (done != req);
+        }
+        else
+        {
+            bool woke = false;
+            for (int spin = 0; spin < 16384; spin++)
+            {
+                if (AsyncMixRequested.load(std::memory_order_acquire) != done ||
+                    !AsyncSPURunning.load(std::memory_order_acquire))
+                {
+                    woke = true;
+                    break;
+                }
+                asm volatile("yield" ::: "memory");
+            }
+            if (woke) continue;
+
+            mutexLock(&AsyncSPUMutex);
+            AsyncSPUWaiting.store(true, std::memory_order_release);
+            if (AsyncMixRequested.load(std::memory_order_acquire) == done &&
+                AsyncSPURunning.load(std::memory_order_acquire))
+            {
+                condvarWait(&AsyncSPUCond, &AsyncSPUMutex);
+            }
+            AsyncSPUWaiting.store(false, std::memory_order_relaxed);
+            mutexUnlock(&AsyncSPUMutex);
+        }
+    }
+}
+
+static void SyncAsyncSPU()
+{
+    if (!AsyncSPUCreated) return;
+    u32 target = AsyncMixRequested.load(std::memory_order_relaxed);
+    if (AsyncMixDone.load(std::memory_order_acquire) == target) return;
+
+    if (AsyncSPUWaiting.load(std::memory_order_acquire))
+    {
+        mutexLock(&AsyncSPUMutex);
+        condvarWakeOne(&AsyncSPUCond);
+        mutexUnlock(&AsyncSPUMutex);
+    }
+
+    while (AsyncMixDone.load(std::memory_order_acquire) != target)
+    {
+        asm volatile("yield" ::: "memory");
+    }
+}
+#else
+static inline void SyncAsyncSPU() {}
+#endif
+
 
 bool Init()
 {
@@ -95,11 +185,42 @@ bool Init()
 
     AudioLock = Platform::Mutex_Create();
 
+#ifdef __SWITCH__
+    if (!AsyncSPUCreated)
+    {
+        mutexInit(&AsyncSPUMutex);
+        condvarInit(&AsyncSPUCond);
+        AsyncMixRequested.store(0, std::memory_order_relaxed);
+        AsyncMixDone.store(0, std::memory_order_relaxed);
+        AsyncSPUWaiting.store(false, std::memory_order_relaxed);
+        AsyncSPURunning.store(true, std::memory_order_release);
+        if (R_SUCCEEDED(threadCreate(&AsyncSPUThread, AsyncSPUThreadFunc, nullptr, nullptr, 0x10000, 0x28, 2)))
+        {
+            threadStart(&AsyncSPUThread);
+            AsyncSPUCreated = true;
+        }
+    }
+#endif
+
     return true;
 }
 
 void DeInit()
 {
+#ifdef __SWITCH__
+    if (AsyncSPUCreated)
+    {
+        SyncAsyncSPU();
+        AsyncSPURunning.store(false, std::memory_order_release);
+        mutexLock(&AsyncSPUMutex);
+        condvarWakeOne(&AsyncSPUCond);
+        mutexUnlock(&AsyncSPUMutex);
+        threadWaitForExit(&AsyncSPUThread);
+        threadClose(&AsyncSPUThread);
+        AsyncSPUCreated = false;
+    }
+#endif
+
     for (int i = 0; i < 16; i++)
         delete Channels[i];
 
@@ -111,6 +232,7 @@ void DeInit()
 
 void Reset()
 {
+    SyncAsyncSPU();
     InitOutput();
 
     Cnt = 0;
@@ -139,6 +261,7 @@ void Stop()
 
 void DoSavestate(Savestate* file)
 {
+    SyncAsyncSPU();
     file->Section("SPU.");
 
     file->Var16(&Cnt);
@@ -607,10 +730,8 @@ void CaptureUnit::Run(s32 sample)
 }
 
 
-void Mix(u32 dummy)
+static void MixSample()
 {
-    PerfStats::ScopedTimer spuTimer(PerfStats::Metric::SpuAudio);
-
     s32 left = 0, right = 0;
     s32 leftoutput = 0, rightoutput = 0;
 
@@ -729,12 +850,32 @@ void Mix(u32 dummy)
     OutputBackbuffer[OutputBackbufferWritePosition    ] = leftoutput >> 1;
     OutputBackbuffer[OutputBackbufferWritePosition + 1] = rightoutput >> 1;
     OutputBackbufferWritePosition += 2;
+}
 
+void Mix(u32 dummy)
+{
+#ifdef __SWITCH__
+    if (Config::AsyncSPU && AsyncSPUCreated)
+    {
+        AsyncMixRequested.fetch_add(1, std::memory_order_release);
+        if (__builtin_expect(AsyncSPUWaiting.load(std::memory_order_relaxed), 0))
+        {
+            mutexLock(&AsyncSPUMutex);
+            condvarWakeOne(&AsyncSPUCond);
+            mutexUnlock(&AsyncSPUMutex);
+        }
+        NDS::ScheduleEvent(NDS::Event_SPU, true, 1024, Mix, 0);
+        return;
+    }
+#endif
+    PerfStats::ScopedTimer spuTimer(PerfStats::Metric::SpuAudio);
+    MixSample();
     NDS::ScheduleEvent(NDS::Event_SPU, true, 1024, Mix, 0);
 }
 
 void TransferOutput()
 {
+    SyncAsyncSPU();
     Platform::Mutex_Lock(AudioLock);
     for (u32 i = 0; i < OutputBackbufferWritePosition; i += 2)
     {

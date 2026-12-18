@@ -35,6 +35,9 @@ static_assert(offsetof(ARM, Cycles) == ARM_Cycles_offset, "");
 static_assert(offsetof(ARM, StopExecution) == ARM_StopExecution_offset, "");
 static_assert(offsetof(ARM, R[15]) == ARM_R15_offset, "");
 static_assert(offsetof(ARM, CPSR) == ARM_CPSR_offset, "");
+static_assert(offsetof(ARM, FastBlockLookupStart) == ARM_FastBlockLookupStart_offset, "");
+static_assert(offsetof(ARM, FastBlockLookupSize) == ARM_FastBlockLookupSize_offset, "");
+static_assert(offsetof(ARM, FastBlockLookup) == ARM_FastBlockLookup_offset, "");
 #endif
 
 // instruction timing notes

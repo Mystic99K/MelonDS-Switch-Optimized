@@ -581,8 +581,8 @@ void CompileBlock(ARM* cpu)
 
     if (Config::JIT_MaxBlockSize < 1)
         Config::JIT_MaxBlockSize = 1;
-    if (Config::JIT_MaxBlockSize > 64)
-        Config::JIT_MaxBlockSize = 64;
+    if (Config::JIT_MaxBlockSize > 128)
+        Config::JIT_MaxBlockSize = 128;
 
     u32 blockAddr = cpu->R[15] - (thumb ? 2 : 4);
 

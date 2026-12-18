@@ -69,6 +69,54 @@ ARM_Ret:
 
 .p2align 4,,15
 
+#ifdef __APPLE__
+.global _ARM_FastIndirectJump
+_ARM_FastIndirectJump:
+#else
+.global ARM_FastIndirectJump
+ARM_FastIndirectJump:
+#endif
+    // Fast indirect branch trampoline (x1=timestampPtr, x2=targetPtr, x3=jitRXBase)
+    // No callee-saved push/pop; falls back to ARM_Ret on slice end, StopExecution,
+    // region change, or cache miss.
+    ldr x4, [x1]
+    add x4, x4, RCycles, sxtw
+    str x4, [x1]
+    mov RCycles, wzr
+
+    ldr w5, [RCPU, #ARM_StopExecution_offset]
+    cbnz w5, ARM_Ret
+
+    ldr x5, [x2]
+    cmp x4, x5
+    b.hs ARM_Ret
+
+    ldr w0, [RCPU, #ARM_R15_offset]
+    tst RCPSR, #0x20
+    mov w4, #2
+    mov w5, #4
+    csel w4, w4, w5, ne
+    sub w0, w0, w4
+
+    ldp w4, w5, [RCPU, #ARM_FastBlockLookupStart_offset]
+    sub w6, w0, w4
+    cmp w6, w5
+    b.hs ARM_Ret
+
+    ldr x4, [RCPU, #ARM_FastBlockLookup_offset]
+    lsr w6, w6, #1
+    ldr x5, [x4, w6, uxtw #3]
+    ldr w7, [RCPU, #ARM_Num_offset]
+    orr w0, w0, w7
+    lsr x7, x5, #32
+    cmp x7, w0, uxtw
+    b.ne ARM_Ret
+
+    add x1, x3, w5, uxtw
+    br x1
+
+.p2align 4,,15
+
 .global ARM_RestoreContext
 ARM_RestoreContext:
     mov sp, x0

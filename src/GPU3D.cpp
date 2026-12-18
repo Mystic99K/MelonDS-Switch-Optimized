@@ -375,6 +375,7 @@ void SyncAsyncGeom()
     u32 target = AsyncTail.load(std::memory_order_relaxed);
     if (AsyncHead.load(std::memory_order_acquire) == target) return;
 
+    PerfStats::ScopedTimer waitTimer(PerfStats::Metric::Gpu3DWait);
     if (AsyncWaiting.load(std::memory_order_acquire))
     {
         mutexLock(&AsyncMutex);

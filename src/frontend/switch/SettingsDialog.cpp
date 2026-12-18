@@ -7,6 +7,9 @@
 
 #include "PlatformConfig.h"
 #include "PerfStats.h"
+#ifdef JIT_ENABLED
+#include "ARMJIT.h"
+#endif
 
 #include <string.h>
 
@@ -324,6 +327,9 @@ void DoGui(BoxGui::Frame& parent)
             bool asyncGpu3D = Config::AsyncGPU3D;
             DoCheckbox(settingsFrame, settingsSkewer, "Async GPU3D geometry (Core 2)", asyncGpu3D);
             Config::AsyncGPU3D = asyncGpu3D;
+            bool asyncSpu = Config::AsyncSPU;
+            DoCheckbox(settingsFrame, settingsSkewer, "Async SPU mixing (Core 2)", asyncSpu);
+            Config::AsyncSPU = asyncSpu;
             {
                 const int sliceValues[] = { 64, 128, 256, 512 };
                 int sliceIdx = 2;
@@ -350,7 +356,18 @@ void DoGui(BoxGui::Frame& parent)
             DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT recompiler", jitEnable, true);
             if (jitEnable)
             {
-                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 64);
+                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 128);
+                {
+                    int cycleIdx = Config::JitCycleScale - 1;
+                    if (cycleIdx < 0 || cycleIdx > 2) cycleIdx = 0;
+                    int prevCycleIdx = cycleIdx;
+                    DoCombobox(settingsFrame, settingsSkewer, "JIT timing", "1x Accurate\0" "2x Fast\0" "3x Turbo\0", cycleIdx);
+                    if (cycleIdx != prevCycleIdx)
+                    {
+                        Config::JitCycleScale = cycleIdx + 1;
+                        ARMJIT::ResetBlockCache();
+                    }
+                }
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Branch Optimisations", branchOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Literal Optimisations", literalOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Fast Memory", fastMemory);

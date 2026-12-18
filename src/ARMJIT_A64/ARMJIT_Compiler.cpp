@@ -36,6 +36,7 @@ extern char __start__;
 using namespace Arm64Gen;
 
 extern "C" void ARM_Ret();
+extern "C" void ARM_FastIndirectJump();
 
 namespace ARMJIT
 {
@@ -691,7 +692,10 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
         RegCache.PrepareExit();
 
         if (ConstantCycles)
-            ADD(RCycles, RCycles, ConstantCycles);
+        {
+            u32 scale = (Num == 0 && Config::JitCycleScale > 1) ? (u32)std::min(Config::JitCycleScale, 3) : 1;
+            ADD(RCycles, RCycles, ConstantCycles * scale);
+        }
 
         if (taken && HasCondTakenDirectLink)
         {
@@ -714,12 +718,12 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
 
 JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[], int instrsCount, bool hasMemInstr)
 {
-    if (JitMemMainSize - GetCodeOffset() < 1024 * 32)
+    if (JitMemMainSize - GetCodeOffset() < 1024 * 64)
     {
         printf("JIT near memory full, resetting...\n");
         ResetBlockCache();
     }
-    if ((JitMemMainSize +  JitMemSecondarySize) - OtherCodeRegion < 1024 * 16)
+    if ((JitMemMainSize +  JitMemSecondarySize) - OtherCodeRegion < 1024 * 32)
     {
         printf("JIT far memory full, resetting...\n");
         ResetBlockCache();
@@ -866,7 +870,10 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     RegCache.Flush();
 
     if (ConstantCycles)
-        ADD(RCycles, RCycles, ConstantCycles);
+    {
+        u32 scale = (Num == 0 && Config::JitCycleScale > 1) ? (u32)std::min(Config::JitCycleScale, 3) : 1;
+        ADD(RCycles, RCycles, ConstantCycles * scale);
+    }
 
     if (HasDirectLink)
     {
@@ -884,7 +891,10 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     }
     else
     {
-        QuickTailCall(X0, ARM_Ret);
+        MOVP2R(X1, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
+        MOVP2R(X2, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
+        MOVP2R(X3, GetRXBase());
+        QuickTailCall(X0, ARM_FastIndirectJump);
     }
 
     FlushIcacheSection(blockStart, (u8*)GetRXPtr());

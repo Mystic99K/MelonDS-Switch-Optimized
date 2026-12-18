@@ -69,6 +69,7 @@ namespace Overclocking
 bool UsePCV = false;
 bool Available = false;
 bool ClkrstInit = false;
+bool OverclockApplied = false;
 ClkrstSession Session;
 bool EmcAvailable = false;
 ClkrstSession EmcSession;
@@ -83,6 +84,12 @@ void ApplyOverclock(int setting)
     const int clockSpeeds[] = { 1020000000, 1224000000, 1581000000, 1785000000, 918000000, 816000000, 714000000 };
     if (setting < 0 || setting >= (int)(sizeof(clockSpeeds) / sizeof(clockSpeeds[0])))
         setting = 0;
+
+    // Do not overwrite external sys-clk clocks when internal OC is stock (0) and was never applied.
+    if (setting == 0 && !OverclockApplied)
+        return;
+
+    OverclockApplied = (setting != 0);
     printf("applying overclock %d\n", clockSpeeds[setting]);
     if (UsePCV)
     {
@@ -155,6 +162,7 @@ void DeInit()
     EmcAvailable = false;
     GpuAvailable = false;
     ClkrstInit = false;
+    OverclockApplied = false;
 }
 
 }
