@@ -33,6 +33,99 @@
 #include "mm_vec/mm_vec.h"
 
 #include <string.h>
+#include <time.h>
+
+Gfx::Color WallpaperColor = {(u32)0x12151EFF};
+Gfx::Color DarkColor = {(u32)0xF0F4FAFF};
+Gfx::Color DarkColorTransparent = {(u32)0x1C2130E0};
+Gfx::Color WidgetColorBright = {(u32)0x1C2130FF};
+Gfx::Color WidgetColorVibrant = {(u32)0x3DD68CFF};
+Gfx::Color SeparatorColor = {(u32)0x2E364DFF};
+
+void ApplyTheme(int theme)
+{
+    switch (theme)
+    {
+    case 1: // Midnight OLED
+        WallpaperColor = {(u32)0x000000FF};
+        WidgetColorBright = {(u32)0x111318FF};
+        DarkColorTransparent = {(u32)0x0A0C10E8};
+        DarkColor = {(u32)0xF5F7FAFF};
+        WidgetColorVibrant = {(u32)0x38BDF8FF};
+        SeparatorColor = {(u32)0x222633FF};
+        break;
+    case 2: // Classic Melon
+        WallpaperColor = {(u32)0xE03548FF};
+        DarkColor = {(u32)0x292F36FF};
+        DarkColorTransparent = {(u32)0x292F36CC};
+        WidgetColorBright = {(u32)0xF7FFF7FF};
+        WidgetColorVibrant = {(u32)0x4CA12CFF};
+        SeparatorColor = {(u32)0x909797FF};
+        break;
+    case 0: // Dark Slate (Default)
+    default:
+        WallpaperColor = {(u32)0x12151EFF};
+        WidgetColorBright = {(u32)0x1C2130FF};
+        DarkColorTransparent = {(u32)0x1C2130E0};
+        DarkColor = {(u32)0xF0F4FAFF};
+        WidgetColorVibrant = {(u32)0x3DD68CFF};
+        SeparatorColor = {(u32)0x2E364DFF};
+        break;
+    }
+}
+
+static char ToastText[128] = "";
+static double ToastEndTime = 0.0;
+
+void ShowToast(const char* text)
+{
+    if (!text) return;
+    strncpy(ToastText, text, sizeof(ToastText) - 1);
+    ToastText[sizeof(ToastText) - 1] = '\0';
+    ToastEndTime = Gfx::AnimationTimestamp + 2.0;
+}
+
+static void DrawToast(int screenWidth, int screenHeight)
+{
+    if (ToastText[0] == '\0' || Gfx::AnimationTimestamp >= ToastEndTime)
+        return;
+
+    const float fontSize = TextLineHeight * 0.95f;
+    Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, fontSize, ToastText);
+    Gfx::Vector2f boxSize = textSize + Gfx::Vector2f{28.f, 16.f};
+    Gfx::Vector2f boxPos = {(screenWidth - boxSize.X) * 0.5f, (float)screenHeight - boxSize.Y - 28.f};
+
+    Gfx::DrawRectangle(boxPos, boxSize, DarkColorTransparent);
+    Gfx::DrawRectangle({boxPos.X, boxPos.Y + boxSize.Y - 3.f}, {boxSize.X, 3.f}, WidgetColorVibrant);
+    Gfx::DrawText(Gfx::SystemFontStandard, boxPos + Gfx::Vector2f{14.f, 8.f}, fontSize, DarkColor,
+        Gfx::align_Left, Gfx::align_Left, ToastText);
+}
+
+static bool PsmAvailable = false;
+
+static void DrawStatusPill(int screenWidth)
+{
+    char statusBuf[64];
+    time_t now = time(NULL);
+    struct tm* tmInfo = localtime(&now);
+    int hour = tmInfo ? tmInfo->tm_hour : 0;
+    int min = tmInfo ? tmInfo->tm_min : 0;
+
+    u32 batteryPct = 100;
+    if (PsmAvailable && R_SUCCEEDED(psmGetBatteryChargePercentage(&batteryPct)))
+        snprintf(statusBuf, sizeof(statusBuf), "%02d:%02d  |  %u%%", hour, min, batteryPct);
+    else
+        snprintf(statusBuf, sizeof(statusBuf), "%02d:%02d", hour, min);
+
+    const float fontSize = TextLineHeight * 0.85f;
+    Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, fontSize, statusBuf);
+    Gfx::Vector2f pillSize = textSize + Gfx::Vector2f{20.f, 10.f};
+    Gfx::Vector2f pillPos = {(float)screenWidth - pillSize.X - 14.f, (BackButtonHeight - pillSize.Y) * 0.5f};
+
+    Gfx::DrawRectangle(pillPos, pillSize, DarkColorTransparent);
+    Gfx::DrawText(Gfx::SystemFontStandard, pillPos + Gfx::Vector2f{10.f, 5.f}, fontSize, DarkColor,
+        Gfx::align_Left, Gfx::align_Left, statusBuf);
+}
 
 bool Done = false;
 int CurrentUiScreen = uiScreen_Start;
@@ -321,17 +414,32 @@ void EmuThreadFunc(void* args)
         if (FrametimeHistogramNextValue >= FrametimeHistogramLen)
             FrametimeHistogramNextValue = 0;
 
-        if (Config::LimitFramerate && !input.FastForward)
+        if (Config::LimitFramerate || input.FastForward)
         {
-            constexpr u64 targetStepNs = 1000000000ULL / 60ULL;
-            u64 nowNs = armTicksToNs(frameEnd);
-            if (nextFrameNs == 0 || nowNs > nextFrameNs + targetStepNs * 4)
-                nextFrameNs = nowNs + targetStepNs;
-            else
-                nextFrameNs += targetStepNs;
+            static const double turboMults[] = { 1.5, 2.0, 3.0, 4.0, 0.0 };
+            double mult = 1.0;
+            if (input.FastForward)
+            {
+                int spd = Config::TurboSpeed;
+                if (spd < 0 || spd > 4) spd = 1;
+                mult = turboMults[spd];
+            }
+            if (mult > 0.0)
+            {
+                u64 targetStepNs = (u64)(1000000000.0 / (60.0 * mult));
+                u64 nowNs = armTicksToNs(frameEnd);
+                if (nextFrameNs == 0 || nowNs > nextFrameNs + targetStepNs * 4)
+                    nextFrameNs = nowNs + targetStepNs;
+                else
+                    nextFrameNs += targetStepNs;
 
-            if (nextFrameNs > nowNs)
-                svcSleepThread(nextFrameNs - nowNs);
+                if (nextFrameNs > nowNs)
+                    svcSleepThread(nextFrameNs - nowNs);
+            }
+            else
+            {
+                nextFrameNs = 0;
+            }
         }
         else
         {
@@ -535,6 +643,29 @@ const u32 KeyMappings[] =
     HidNpadButton_Y,
 };
 
+static bool TurboToggled = false;
+static bool TurboActive = false;
+
+static u64 GetRapidFireModifierMask(int idx)
+{
+    static const u64 masks[] = {
+        HidNpadButton_ZL, HidNpadButton_ZR, HidNpadButton_L, HidNpadButton_R,
+        HidNpadButton_StickL, HidNpadButton_StickR, HidNpadButton_Minus
+    };
+    if (idx < 0 || idx >= 7) idx = 0;
+    return masks[idx];
+}
+
+static u64 GetTurboButtonMask(int idx)
+{
+    static const u64 masks[] = {
+        HidNpadButton_ZL, HidNpadButton_ZR, HidNpadButton_StickL,
+        HidNpadButton_StickR, HidNpadButton_Minus, 0ULL
+    };
+    if (idx < 0 || idx >= 6) idx = 1;
+    return masks[idx];
+}
+
 void UpdateAndDraw(u64& keysDown, u64& keysUp)
 {
     bool touchUseCursor = !UseRealTouchscreen;
@@ -548,14 +679,38 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         PlatformKeysHeld |= keysDown;
         PlatformKeysHeld &= ~keysUp;
 
-        if ((PlatformKeysHeld & (HidNpadButton_L | HidNpadButton_R)) == (HidNpadButton_L | HidNpadButton_R)
-            && (keysDown & HidNpadButton_Minus))
+        bool lrHeld = (PlatformKeysHeld & (HidNpadButton_L | HidNpadButton_R)) == (HidNpadButton_L | HidNpadButton_R);
+        if (lrHeld && (keysDown & HidNpadButton_Minus))
         {
             Config::PerfHudMode = (Config::PerfHudMode + 1) % 3;
             PerfStats::SetEnabled(Config::PerfHudMode != 0);
         }
+        if (lrHeld && (keysDown & HidNpadButton_Y))
+        {
+            Config::ScreenSwap ^= 1;
+            UpdateScreenLayout();
+            ShowToast("Screens Swapped");
+        }
+        if (lrHeld && (keysDown & HidNpadButton_ZL))
+        {
+            EmuThreadPauseAndWait();
+            char filename[512];
+            Frontend::GetSavestateName(1, filename, sizeof(filename));
+            bool ok = Frontend::SaveState(filename);
+            EmuThreadResume();
+            ShowToast(ok ? "Quick Saved (Slot 1)" : "Quick Save Failed");
+        }
+        if (lrHeld && (keysDown & HidNpadButton_ZR))
+        {
+            EmuThreadPauseAndWait();
+            char filename[512];
+            Frontend::GetSavestateName(1, filename, sizeof(filename));
+            bool ok = Frontend::LoadState(filename);
+            EmuThreadResume();
+            ShowToast(ok ? "Quick Loaded (Slot 1)" : "Quick Load Failed");
+        }
 
-        if ((PlatformKeysHeld & (HidNpadButton_ZL|HidNpadButton_ZR)) == (HidNpadButton_ZL|HidNpadButton_ZR))
+        if (!lrHeld && (PlatformKeysHeld & (HidNpadButton_ZL|HidNpadButton_ZR)) == (HidNpadButton_ZL|HidNpadButton_ZR))
         {
             SetPause(true);
         }
@@ -767,6 +922,20 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
             for (int i = 0; i < 12; i++)
                 keyMask &= ~(!!(PlatformKeysHeld & rotatedKeyMappings[i]) << i);
 
+            if (Config::RapidFireEnable && (PlatformKeysHeld & GetRapidFireModifierMask(Config::RapidFireModifier)))
+            {
+                static u32 rfFrameCounter = 0;
+                rfFrameCounter++;
+                static const u32 rfHalfPeriods[] = { 1, 2, 3 }; // 30Hz (2f), 15Hz (4f), 10Hz (6f)
+                int rateIdx = Config::RapidFireRate;
+                if (rateIdx < 0 || rateIdx > 2) rateIdx = 1;
+                if ((rfFrameCounter / rfHalfPeriods[rateIdx]) & 1)
+                {
+                    // Pulse A(0), B(1), R(8), L(9), X(10), Y(11) OFF during off-phase
+                    keyMask |= (1 << 0) | (1 << 1) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11);
+                }
+            }
+
             bool feedMicNoise = PlatformKeysHeld & HidNpadButton_StickL;
             if (keysDown & HidNpadButton_StickR)
             {
@@ -847,8 +1016,29 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                 }
             }
 
-            bool fastForward = Config::TouchscreenMode < 2
-                && (PlatformKeysHeld & (Config::LeftHandedMode ? HidNpadButton_ZR : HidNpadButton_ZL));
+            u64 turboMask = GetTurboButtonMask(Config::TurboButton);
+            bool fastForward = false;
+            if (turboMask != 0)
+            {
+                if (Config::TurboMode == 0)
+                {
+                    fastForward = (PlatformKeysHeld & turboMask) != 0;
+                }
+                else
+                {
+                    if (keysDown & turboMask)
+                    {
+                        TurboToggled = !TurboToggled;
+                        ShowToast(TurboToggled ? "Turbo ON" : "Turbo OFF");
+                    }
+                    fastForward = TurboToggled;
+                }
+            }
+            else
+            {
+                TurboToggled = false;
+            }
+            TurboActive = fastForward;
 
             if (Config::ThreadedEmu)
             {
@@ -966,6 +1156,22 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{20.f, 14.f}, DarkColorTransparent);
         Gfx::DrawText(Gfx::SystemFontStandard, {18.f, hudOffsetY + 7.f}, hudFontSize, WidgetColorBright,
             Gfx::align_Left, Gfx::align_Left, hudBuf);
+    }
+
+    if (TurboActive && State == emuState_Running)
+    {
+        static const char* turboLabels[] = { "TURBO 1.5x", "TURBO 2x", "TURBO 3x", "TURBO 4x", "TURBO MAX" };
+        int spd = Config::TurboSpeed;
+        if (spd < 0 || spd > 4) spd = 1;
+        const char* label = turboLabels[spd];
+        int screenW = (Config::GlobalRotation % 2 == 1) ? 720 : 1280;
+        const float badgeFont = TextLineHeight * 0.85f;
+        Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, badgeFont, label);
+        Gfx::Vector2f badgeSize = textSize + Gfx::Vector2f{18.f, 10.f};
+        Gfx::Vector2f badgePos = {(float)screenW - badgeSize.X - 12.f, 10.f};
+        Gfx::DrawRectangle(badgePos, badgeSize, WidgetColorVibrant);
+        Gfx::DrawText(Gfx::SystemFontStandard, badgePos + Gfx::Vector2f{9.f, 5.f}, badgeFont, WallpaperColor,
+            Gfx::align_Left, Gfx::align_Left, label);
     }
 
     Profiler::Clear();
@@ -1183,6 +1389,7 @@ int main(int argc, const char* argv[])
     padInitializeDefault(&Pad);
 
     hidInitializeTouchScreen();
+    PsmAvailable = R_SUCCEEDED(psmInitialize());
 
     Gfx::Init();
 
@@ -1192,6 +1399,7 @@ int main(int argc, const char* argv[])
     appletHook(&aptCookie, OnAppletHook, NULL);
 
     Config::Load();
+    ApplyTheme(Config::UITheme);
     PerfStats::SetEnabled(Config::PerfHudMode != 0);
     strcpy(Config::FirmwarePath, "firmware.bin");
     strcpy(Config::BIOS9Path, "bios9.bin");
@@ -1243,6 +1451,23 @@ int main(int argc, const char* argv[])
             padUpdate(&Pad);
             keysDown = padGetButtonsDown(&Pad);
             keysUp = padGetButtonsUp(&Pad);
+
+            HidTouchScreenState uiTouch;
+            if (hidGetTouchScreenStates(&uiTouch, 1) && uiTouch.count > 0)
+            {
+                u32 tx = uiTouch.touches[0].x;
+                u32 ty = uiTouch.touches[0].y;
+                Gfx::Rotate90Deg(tx, ty, tx, ty, Config::GlobalRotation);
+                BoxGui::FeedTouch(true, {(float)tx, (float)ty});
+            }
+            else
+            {
+                BoxGui::FeedTouch(false, {0.f, 0.f});
+            }
+        }
+        else
+        {
+            BoxGui::FeedTouch(false, {0.f, 0.f});
         }
 
         switch (CurrentUiScreen)
@@ -1272,6 +1497,11 @@ int main(int argc, const char* argv[])
         else
             KeyExplanation::Reset();
 
+        if (Emulation::State != Emulation::emuState_Running)
+            DrawStatusPill(screenWidth);
+
+        DrawToast(screenWidth, screenHeight);
+
         BoxGui::Update(rootFrame, keysDown, keysUp);
 
         Gfx::PopScissor();
@@ -1294,6 +1524,8 @@ int main(int argc, const char* argv[])
 
     Gfx::DeInit();
 
+    if (PsmAvailable)
+        psmExit();
     setExit();
     romfsExit();
 

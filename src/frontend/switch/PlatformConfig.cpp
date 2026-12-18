@@ -35,6 +35,13 @@ int LimitFramerate;
 int ShowPerformanceMetrics;
 int PerfHudMode;
 int ThreadedEmu;
+int UITheme;
+int RapidFireEnable;
+int RapidFireModifier;
+int RapidFireRate;
+int TurboButton;
+int TurboMode;
+int TurboSpeed;
 
 ConfigEntry PlatformConfigFile[] =
 {
@@ -72,6 +79,13 @@ ConfigEntry PlatformConfigFile[] =
     {"ShowPerformanceMetrics",  0, &ShowPerformanceMetrics, 0, NULL, 0},
     {"PerfHudMode",             0, &PerfHudMode,            0, NULL, 0},
     {"ThreadedEmu",             0, &ThreadedEmu,            1, NULL, 0},
+    {"UITheme",                 0, &UITheme,                0, NULL, 0},
+    {"RapidFireEnable",         0, &RapidFireEnable,        0, NULL, 0},
+    {"RapidFireModifier",       0, &RapidFireModifier,      0, NULL, 0},
+    {"RapidFireRate",           0, &RapidFireRate,          1, NULL, 0},
+    {"TurboButton",             0, &TurboButton,            1, NULL, 0},
+    {"TurboMode",               0, &TurboMode,              0, NULL, 0},
+    {"TurboSpeed",              0, &TurboSpeed,             1, NULL, 0},
 
     {"LimitFramerate",          0, &LimitFramerate,         1, NULL, 0},
 

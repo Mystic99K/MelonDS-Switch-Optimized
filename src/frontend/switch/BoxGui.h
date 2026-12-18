@@ -31,6 +31,12 @@ struct Rect
             && Position.Y + Size.Y > other.Position.Y;
     }
 
+    bool ContainsPoint(Gfx::Vector2f pt) const
+    {
+        return pt.X >= Position.X && pt.X <= Position.X + Size.X
+            && pt.Y >= Position.Y && pt.Y <= Position.Y + Size.Y;
+    }
+
     bool Contains(const Rect& other) const
     {
         return other.Position.X >= Position.X
@@ -133,6 +139,9 @@ bool InputElement(Frame& frame, u64 uniqueName, bool first = false);
 void ForceSelecton(u64 uniqueName, bool skipAnimation = true, int level = -1);
 
 u64 MakeUniqueName(const char* name, int salt);
+
+void FeedTouch(bool touched, Gfx::Vector2f pos);
+bool GetTouchSliderDrag(const Rect& barRect, float& outNorm);
 
 void Update(Frame& rootFrame, u64 keysDown, u64 keysUp);
 

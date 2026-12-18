@@ -54,6 +54,13 @@ void DoSlider(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name, i
     settingSkewer.Advance(15.f);
 
     BoxGui::Frame bar{settingFrame, settingSkewer.Spit({150.f, 5.f})};
+    {
+        float norm = 0.f;
+        if (BoxGui::GetTouchSliderDrag(bar.Area, norm))
+        {
+            value = std::clamp(low + (int)roundf(norm * (float)(high - low)), low, high);
+        }
+    }
     Gfx::DrawRectangle(bar.Area.Position, bar.Area.Size, DarkColor);
 
     Gfx::DrawRectangle(bar.Area.Position + Gfx::Vector2f({(float)(value - low) / (high - low + 1) * bar.Area.Size.X, bar.Area.Size.Y/2.f-TextLineHeight/2.f}), {10.f, TextLineHeight}, DarkColor);
@@ -386,7 +393,9 @@ void DoGui(BoxGui::Frame& parent)
         {
             SectionHeader(settingsFrame, settingsSkewer, "GUI");
 
-            DoCombobox(settingsFrame, settingsSkewer, "Global rotation", "0°\090°\000180°\000270°\0", Config::GlobalRotation, true);
+            DoCombobox(settingsFrame, settingsSkewer, "UI Theme", "Dark Slate\0Midnight OLED\0Classic Melon\0", Config::UITheme, true);
+            ApplyTheme(Config::UITheme);
+            DoCombobox(settingsFrame, settingsSkewer, "Global rotation", "0°\090°\000180°\000270°\0", Config::GlobalRotation);
             bool showPerformanceMetrics = Config::ShowPerformanceMetrics;
             DoCheckbox(settingsFrame, settingsSkewer, "Show performance metrics", showPerformanceMetrics);
             Config::ShowPerformanceMetrics = showPerformanceMetrics;
@@ -394,7 +403,8 @@ void DoGui(BoxGui::Frame& parent)
             PerfStats::SetEnabled(Config::PerfHudMode != 0);
             if (DoActionButton(settingsFrame, settingsSkewer, "Dump Perf Stats to SD"))
             {
-                PerfStats::DumpReportToFile("sdmc:/switch/melonDS/perf_stats.txt");
+                bool ok = PerfStats::DumpReportToFile("sdmc:/switch/melonDS/perf_stats.txt");
+                ShowToast(ok ? "Perf Stats Dumped to SD" : "Failed to Dump Perf Stats");
             }
         }
         {
@@ -426,6 +436,22 @@ void DoGui(BoxGui::Frame& parent)
             bool leftHanded = Config::LeftHandedMode;
             DoCheckbox(settingsFrame, settingsSkewer, "Left handed mode", leftHanded);
             Config::LeftHandedMode = leftHanded;
+        }
+        {
+            SectionHeader(settingsFrame, settingsSkewer, "Rapid Fire");
+
+            bool rfEnable = Config::RapidFireEnable;
+            DoCheckbox(settingsFrame, settingsSkewer, "Enable Rapid Fire", rfEnable, true);
+            Config::RapidFireEnable = rfEnable;
+            DoCombobox(settingsFrame, settingsSkewer, "Rapid Fire modifier", "ZL\0ZR\0L\0R\0L-Stick\0R-Stick\0Minus\0", Config::RapidFireModifier);
+            DoCombobox(settingsFrame, settingsSkewer, "Rapid Fire rate", "Fast (30Hz)\0Medium (15Hz)\0Slow (10Hz)\0", Config::RapidFireRate);
+        }
+        {
+            SectionHeader(settingsFrame, settingsSkewer, "Turbo / Fast-Forward");
+
+            DoCombobox(settingsFrame, settingsSkewer, "Turbo button", "ZL\0ZR\0L-Stick\0R-Stick\0Minus\0Off\0", Config::TurboButton, true);
+            DoCombobox(settingsFrame, settingsSkewer, "Turbo mode", "Hold\0Toggle (Press)\0", Config::TurboMode);
+            DoCombobox(settingsFrame, settingsSkewer, "Turbo speed", "1.5x\0002x\0003x\0004x\0Unlimited\0", Config::TurboSpeed);
         }
         break;
     }

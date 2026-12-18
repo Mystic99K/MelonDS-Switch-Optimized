@@ -2472,16 +2472,39 @@ void Run()
             u32 tail = AsyncTail.load(std::memory_order_relaxed);
             u32 cachedHead = AsyncHead.load(std::memory_order_acquire);
             bool pushed = false;
+            bool needCheckFIFO = false;
 
             while (CycleCount <= 0 && !CmdPIPE.IsEmpty())
             {
                 if (NumPushPopCommands == 0) GXStat &= ~(1<<14);
                 if (NumTestCommands == 0)    GXStat &= ~(1<<0);
 
-                CmdFIFOEntry entry = CmdFIFORead();
+                CmdFIFOEntry entry = CmdPIPE.Read();
+                if (CmdPIPE.Level() <= 2)
+                {
+                    if (!CmdFIFO.IsEmpty())
+                        CmdPIPE.Write(CmdFIFO.Read());
+                    if (!CmdFIFO.IsEmpty())
+                        CmdPIPE.Write(CmdFIFO.Read());
+
+                    if (__builtin_expect(!CmdStallQueue.IsEmpty(), 0))
+                    {
+                        while (!CmdStallQueue.IsEmpty())
+                        {
+                            if (CmdFIFO.IsFull()) break;
+                            CmdFIFOEntry stallEntry = CmdStallQueue.Read();
+                            CmdFIFOWrite(stallEntry);
+                        }
+
+                        if (CmdStallQueue.IsEmpty())
+                            NDS::GXFIFOUnstall();
+                    }
+
+                    needCheckFIFO = true;
+                }
 
                 // Execute test commands synchronously on Core 1 so GXStat/test results are exact
-                if (entry.Command == 0x70 || entry.Command == 0x71 || entry.Command == 0x72)
+                if (__builtin_expect(entry.Command == 0x70 || entry.Command == 0x71 || entry.Command == 0x72, 0))
                 {
                     if (pushed)
                     {
@@ -2537,6 +2560,12 @@ void Run()
                     condvarWakeOne(&AsyncCond);
                     mutexUnlock(&AsyncMutex);
                 }
+            }
+
+            if (needCheckFIFO)
+            {
+                CheckFIFODMA();
+                CheckFIFOIRQ();
             }
         }
 

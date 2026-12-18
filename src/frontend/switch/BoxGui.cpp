@@ -203,6 +203,48 @@ u64 KeysDown = 0;
 float KeyRepeatTime = 0.f;
 u64 KeysToRepeat = 0;
 
+bool TouchHeldNow = false;
+bool TouchHeldPrev = false;
+bool TouchDragging = false;
+bool TouchScrollActive = false;
+bool PendingTouchConfirm = false;
+Gfx::Vector2f TouchStartPos{};
+Gfx::Vector2f TouchLastPos{};
+Gfx::Vector2f TouchCurPos{};
+
+void FeedTouch(bool touched, Gfx::Vector2f pos)
+{
+    TouchHeldPrev = TouchHeldNow;
+    TouchHeldNow = touched;
+
+    if (touched && !TouchHeldPrev)
+    {
+        TouchStartPos = pos;
+        TouchLastPos = pos;
+        TouchCurPos = pos;
+        TouchDragging = false;
+    }
+    else if (touched)
+    {
+        TouchLastPos = TouchCurPos;
+        TouchCurPos = pos;
+        Gfx::Vector2f diff = pos - TouchStartPos;
+        if (diff.LengthSqr() > 14.f * 14.f)
+            TouchDragging = true;
+    }
+}
+
+bool GetTouchSliderDrag(const Rect& barRect, float& outNorm)
+{
+    if (!TouchHeldNow || barRect.Size.X <= 0.f)
+        return false;
+    Rect hitRect{{barRect.Position.X - 24.f, barRect.Position.Y - 28.f}, {barRect.Size.X + 48.f, barRect.Size.Y + 56.f}};
+    if (!hitRect.ContainsPoint(TouchStartPos))
+        return false;
+    outNorm = std::clamp((TouchCurPos.X - barRect.Position.X) / barRect.Size.X, 0.f, 1.f);
+    return true;
+}
+
 bool ConfirmPressed()
 {
     return KeysDown & HidNpadButton_A;
@@ -261,6 +303,46 @@ void ResetSelection()
 void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
 {
     KeysDown = keysDown;
+    if (PendingTouchConfirm)
+    {
+        KeysDown |= HidNpadButton_A;
+        PendingTouchConfirm = false;
+    }
+
+    // Touch drag scrolling on active scroll frames
+    if (TouchHeldNow && TouchDragging)
+    {
+        Gfx::Vector2f delta = TouchCurPos - TouchLastPos;
+        for (auto& kv : ScrollFrames)
+        {
+            if (kv.second.ModalLevel == ModalLevel() && kv.second.Area.ContainsPoint(TouchStartPos))
+            {
+                int sax = kv.second.Axis;
+                kv.second.Scroll = std::clamp(kv.second.Scroll - delta.Components[sax], kv.second.ScrollMin, kv.second.ScrollMax);
+                TouchScrollActive = true;
+            }
+        }
+    }
+
+    // Touch tap hit-testing on finger release
+    if (!TouchHeldNow && TouchHeldPrev && !TouchDragging)
+    {
+        for (auto& it : InputFrames)
+        {
+            if (!it.second.Area.ContainsPoint(TouchCurPos))
+                continue;
+            if (it.second.ParentScrollId != UINT64_MAX)
+            {
+                auto sit = ScrollFrames.find(it.second.ParentScrollId);
+                if (sit != ScrollFrames.end() && !sit->second.Area.ContainsPoint(TouchCurPos))
+                    continue;
+            }
+            NextSelection[ModalLevel()] = it.first;
+            SkipScrollAnimation = true;
+            PendingTouchConfirm = true;
+            break;
+        }
+    }
     if (KeysToRepeat == 0)
     {
         KeyRepeatTime = 0.22f;
@@ -332,6 +414,7 @@ void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
 
     if (axis != -1)
     {
+        TouchScrollActive = false;
         InputFrame currentInput = InputFrames[CurrentSelections[ModalLevel()]];
         for (int i = 0; i < 8; i++)
         {
@@ -442,6 +525,7 @@ void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
         }*/
     }
 
+    if (!TouchScrollActive)
     {
         InputFrame& curSelection = InputFrames[CurrentSelections[ModalLevel()]];
 

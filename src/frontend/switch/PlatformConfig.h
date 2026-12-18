@@ -36,6 +36,13 @@ extern int LimitFramerate;
 extern int ShowPerformanceMetrics;
 extern int PerfHudMode;
 extern int ThreadedEmu;
+extern int UITheme;
+extern int RapidFireEnable;
+extern int RapidFireModifier;
+extern int RapidFireRate;
+extern int TurboButton;
+extern int TurboMode;
+extern int TurboSpeed;
 
 }
 

@@ -13,6 +13,8 @@ enum
 extern bool Done;
 extern int CurrentUiScreen;
 
+void ShowToast(const char* text);
+
 namespace Emulation
 {
 
