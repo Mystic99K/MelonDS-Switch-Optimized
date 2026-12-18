@@ -19,8 +19,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <atomic>
 #ifdef __aarch64__
 #include <arm_neon.h>
+#endif
+#ifdef __SWITCH__
+#include <switch.h>
 #endif
 #include "NDS.h"
 #include "GPU.h"
@@ -291,14 +295,133 @@ template<bool attribs>
 int ClipPolygon(Vertex* vertices, int nverts, int clipstart);
 
 void TransformVertex(s16* inVertex, s32* outVertex);
+void ExecuteCommandEntry(const CmdFIFOEntry& entry);
+
+#ifdef __SWITCH__
+static constexpr u32 kAsyncRingSize = 16384;
+static constexpr u32 kAsyncRingMask = kAsyncRingSize - 1;
+static CmdFIFOEntry AsyncRing[kAsyncRingSize];
+alignas(64) static std::atomic<u32> AsyncHead{0};
+alignas(64) static std::atomic<u32> AsyncTail{0};
+static std::atomic<bool> AsyncRunning{false};
+static std::atomic<bool> AsyncWaiting{false};
+static Mutex AsyncMutex;
+static CondVar AsyncCond;
+static Thread AsyncThread;
+static bool AsyncThreadCreated = false;
+
+static void AsyncGeomThreadFunc(void*)
+{
+    while (AsyncRunning.load(std::memory_order_acquire))
+    {
+        u32 head = AsyncHead.load(std::memory_order_relaxed);
+        u32 tail = AsyncTail.load(std::memory_order_acquire);
+
+        if (head != tail)
+        {
+            PerfStats::ScopedCoreTimer coreTimer(2);
+            PerfStats::ScopedTimer geomTimer(PerfStats::Metric::Gpu3DGeom);
+
+            u32 processed = 0;
+            do
+            {
+                while (head != tail)
+                {
+                    ExecuteCommandEntry(AsyncRing[head & kAsyncRingMask]);
+                    head++;
+                    if ((++processed & 15) == 0)
+                        AsyncHead.store(head, std::memory_order_release);
+                }
+                AsyncHead.store(head, std::memory_order_release);
+                tail = AsyncTail.load(std::memory_order_acquire);
+            } while (head != tail);
+        }
+        else
+        {
+            bool woke = false;
+            for (int spin = 0; spin < 128; spin++)
+            {
+                if (AsyncTail.load(std::memory_order_acquire) != head ||
+                    !AsyncRunning.load(std::memory_order_acquire))
+                {
+                    woke = true;
+                    break;
+                }
+                asm volatile("yield" ::: "memory");
+            }
+            if (woke) continue;
+
+            mutexLock(&AsyncMutex);
+            AsyncWaiting.store(true, std::memory_order_release);
+            if (AsyncTail.load(std::memory_order_acquire) == head &&
+                AsyncRunning.load(std::memory_order_acquire))
+            {
+                condvarWait(&AsyncCond, &AsyncMutex);
+            }
+            AsyncWaiting.store(false, std::memory_order_relaxed);
+            mutexUnlock(&AsyncMutex);
+        }
+    }
+}
+#endif
+
+void SyncAsyncGeom()
+{
+#ifdef __SWITCH__
+    if (!AsyncThreadCreated) return;
+    u32 target = AsyncTail.load(std::memory_order_relaxed);
+    if (AsyncHead.load(std::memory_order_acquire) == target) return;
+
+    if (AsyncWaiting.load(std::memory_order_acquire))
+    {
+        mutexLock(&AsyncMutex);
+        condvarWakeOne(&AsyncCond);
+        mutexUnlock(&AsyncMutex);
+    }
+
+    while (AsyncHead.load(std::memory_order_acquire) != target)
+    {
+        asm volatile("yield" ::: "memory");
+    }
+#endif
+}
 
 bool Init()
 {
+#ifdef __SWITCH__
+    if (!AsyncThreadCreated)
+    {
+        mutexInit(&AsyncMutex);
+        condvarInit(&AsyncCond);
+        AsyncHead.store(0, std::memory_order_relaxed);
+        AsyncTail.store(0, std::memory_order_relaxed);
+        AsyncWaiting.store(false, std::memory_order_relaxed);
+        AsyncRunning.store(true, std::memory_order_release);
+        if (R_SUCCEEDED(threadCreate(&AsyncThread, AsyncGeomThreadFunc, nullptr, nullptr, 0x20000, 0x2B, 2)))
+        {
+            threadStart(&AsyncThread);
+            AsyncThreadCreated = true;
+        }
+    }
+#endif
     return true;
 }
 
 void DeInit()
 {
+#ifdef __SWITCH__
+    if (AsyncThreadCreated)
+    {
+        SyncAsyncGeom();
+        AsyncRunning.store(false, std::memory_order_release);
+        mutexLock(&AsyncMutex);
+        condvarWakeOne(&AsyncCond);
+        mutexUnlock(&AsyncMutex);
+        threadWaitForExit(&AsyncThread);
+        threadClose(&AsyncThread);
+        AsyncThreadCreated = false;
+    }
+#endif
 }
 
 void ResetRenderingState()
@@ -322,6 +445,7 @@ void ResetRenderingState()
 
 void Reset()
 {
+    SyncAsyncGeom();
     CmdFIFO.Clear();
     CmdPIPE.Clear();
 
@@ -401,6 +525,7 @@ void Reset()
 
 void DoSavestate(Savestate* file)
 {
+    SyncAsyncGeom();
     file->Section("GP3D");
 
     CmdFIFO.DoSavestate(file);
@@ -1606,9 +1731,8 @@ inline void VertexPipelineCmdDelayed4()
     NormalPipeline = 0;
 }
 
-void ExecuteCommand()
+void ExecuteCommandEntry(const CmdFIFOEntry& entry)
 {
-    CmdFIFOEntry entry = CmdFIFORead();
 
     //printf("FIFO: processing %02X %08X. Levels: FIFO=%d, PIPE=%d\n", entry.Command, entry.Param, CmdFIFO->Level(), CmdPIPE->Level());
 
@@ -2255,6 +2379,11 @@ void RunStall()
     Timestamp = NDS::ARM9Timestamp >> NDS::ARM9ClockShift;
 }
 
+void ExecuteCommand()
+{
+    ExecuteCommandEntry(CmdFIFORead());
+}
+
 void Run()
 {
     if (!GeometryEnabled || FlushRequest ||
@@ -2263,6 +2392,75 @@ void Run()
         Timestamp = NDS::ARM9Timestamp >> NDS::ARM9ClockShift;
         return;
     }
+
+#ifdef __SWITCH__
+    if (Config::AsyncGPU3D && AsyncThreadCreated)
+    {
+        s32 cycles = (NDS::ARM9Timestamp >> NDS::ARM9ClockShift) - Timestamp;
+        CycleCount -= cycles;
+        Timestamp = NDS::ARM9Timestamp >> NDS::ARM9ClockShift;
+
+        if (CycleCount <= 0)
+        {
+            u32 tail = AsyncTail.load(std::memory_order_relaxed);
+            bool pushed = false;
+
+            while (CycleCount <= 0 && !CmdPIPE.IsEmpty())
+            {
+                if (NumPushPopCommands == 0) GXStat &= ~(1<<14);
+                if (NumTestCommands == 0)    GXStat &= ~(1<<0);
+
+                CmdFIFOEntry entry = CmdFIFORead();
+
+                while ((tail - AsyncHead.load(std::memory_order_acquire)) >= kAsyncRingSize)
+                {
+                    if (AsyncWaiting.load(std::memory_order_acquire))
+                    {
+                        mutexLock(&AsyncMutex);
+                        condvarWakeOne(&AsyncCond);
+                        mutexUnlock(&AsyncMutex);
+                    }
+                    asm volatile("yield" ::: "memory");
+                }
+
+                AsyncRing[tail & kAsyncRingMask] = entry;
+                tail++;
+                pushed = true;
+
+                if (entry.Command == 0x50)
+                {
+                    FlushRequest = 1;
+                    FlushAttributes = entry.Param & 0x3;
+                    CycleCount = 325;
+                    break;
+                }
+                else
+                {
+                    CycleCount += 1;
+                }
+            }
+
+            if (pushed)
+            {
+                AsyncTail.store(tail, std::memory_order_release);
+                if (AsyncWaiting.load(std::memory_order_acquire))
+                {
+                    mutexLock(&AsyncMutex);
+                    condvarWakeOne(&AsyncCond);
+                    mutexUnlock(&AsyncMutex);
+                }
+            }
+        }
+
+        if (CycleCount <= 0 && CmdPIPE.IsEmpty())
+        {
+            CycleCount = 0;
+            if (NumPushPopCommands == 0) GXStat &= ~(1<<14);
+            if (NumTestCommands == 0)    GXStat &= ~(1<<0);
+        }
+        return;
+    }
+#endif
 
     PerfStats::ScopedTimer geomTimer(PerfStats::Metric::Gpu3DGeom);
 
@@ -2336,6 +2534,7 @@ bool YSort(Polygon* a, Polygon* b)
 
 void VBlank()
 {
+    SyncAsyncGeom();
     if (GeometryEnabled)
     {
         if (RenderingEnabled)
@@ -2619,9 +2818,9 @@ u16 Read16(u32 addr)
     case 0x04000606:
         return NumVertices;
 
-    case 0x04000630: return VecTestResult[0];
-    case 0x04000632: return VecTestResult[1];
-    case 0x04000634: return VecTestResult[2];
+    case 0x04000630: SyncAsyncGeom(); return VecTestResult[0];
+    case 0x04000632: SyncAsyncGeom(); return VecTestResult[1];
+    case 0x04000634: SyncAsyncGeom(); return VecTestResult[2];
     }
 
     printf("unknown GPU3D read16 %08X\n", addr);
@@ -2641,6 +2840,7 @@ u32 Read32(u32 addr)
     case 0x04000600:
         {
             Run();
+            SyncAsyncGeom();
 
             u32 fifolevel = CmdFIFO.Level();
 
@@ -2653,26 +2853,28 @@ u32 Read32(u32 addr)
         }
 
     case 0x04000604:
+        SyncAsyncGeom();
         return NumPolygons | (NumVertices << 16);
 
-    case 0x04000620: return PosTestResult[0];
-    case 0x04000624: return PosTestResult[1];
-    case 0x04000628: return PosTestResult[2];
-    case 0x0400062C: return PosTestResult[3];
+    case 0x04000620: SyncAsyncGeom(); return PosTestResult[0];
+    case 0x04000624: SyncAsyncGeom(); return PosTestResult[1];
+    case 0x04000628: SyncAsyncGeom(); return PosTestResult[2];
+    case 0x0400062C: SyncAsyncGeom(); return PosTestResult[3];
 
-    case 0x04000680: return VecMatrix[0];
-    case 0x04000684: return VecMatrix[1];
-    case 0x04000688: return VecMatrix[2];
-    case 0x0400068C: return VecMatrix[4];
-    case 0x04000690: return VecMatrix[5];
-    case 0x04000694: return VecMatrix[6];
-    case 0x04000698: return VecMatrix[8];
-    case 0x0400069C: return VecMatrix[9];
-    case 0x040006A0: return VecMatrix[10];
+    case 0x04000680: SyncAsyncGeom(); return VecMatrix[0];
+    case 0x04000684: SyncAsyncGeom(); return VecMatrix[1];
+    case 0x04000688: SyncAsyncGeom(); return VecMatrix[2];
+    case 0x0400068C: SyncAsyncGeom(); return VecMatrix[4];
+    case 0x04000690: SyncAsyncGeom(); return VecMatrix[5];
+    case 0x04000694: SyncAsyncGeom(); return VecMatrix[6];
+    case 0x04000698: SyncAsyncGeom(); return VecMatrix[8];
+    case 0x0400069C: SyncAsyncGeom(); return VecMatrix[9];
+    case 0x040006A0: SyncAsyncGeom(); return VecMatrix[10];
     }
 
     if (addr >= 0x04000640 && addr < 0x04000680)
     {
+        SyncAsyncGeom();
         UpdateClipMatrix();
         return ClipMatrix[(addr & 0x3C) >> 2];
     }

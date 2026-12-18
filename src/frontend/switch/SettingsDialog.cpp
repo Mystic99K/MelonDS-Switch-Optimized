@@ -321,6 +321,9 @@ void DoGui(BoxGui::Frame& parent)
             bool threadedEmu = Config::ThreadedEmu;
             DoCheckbox(settingsFrame, settingsSkewer, "Threaded emulation (Core 1)", threadedEmu);
             Config::ThreadedEmu = threadedEmu;
+            bool asyncGpu3D = Config::AsyncGPU3D;
+            DoCheckbox(settingsFrame, settingsSkewer, "Async GPU3D geometry (Core 2)", asyncGpu3D);
+            Config::AsyncGPU3D = asyncGpu3D;
         }
         {
             bool jitEnable = Config::JIT_Enable;

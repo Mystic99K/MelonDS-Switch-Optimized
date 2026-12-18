@@ -437,7 +437,7 @@ s32 Channel::Run()
 
     if ((type < 3) && ((Length+LoopPos) < 16)) return 0;
 
-    if (KeyOn)
+    if (__builtin_expect(KeyOn, 0))
     {
         Start();
         KeyOn = false;
@@ -445,7 +445,7 @@ s32 Channel::Run()
 
     Timer += 512; // 1 sample = 512 cycles at 16MHz
 
-    while (Timer >> 16)
+    while (Timer >= 0x10000)
     {
         Timer = TimerReload + (Timer - 0x10000);
 
@@ -459,16 +459,19 @@ s32 Channel::Run()
         }
     }
 
+    if (Volume == 0) return 0;
+
     s32 val = (s32)CurSample;
     val <<= VolumeShift;
     val *= Volume;
     return val;
 }
 
-void Channel::PanOutput(s32 in, s32& left, s32& right)
+inline void Channel::PanOutput(s32 in, s32& left, s32& right)
 {
-    left += ((s64)in * (128-Pan)) >> 10;
-    right += ((s64)in * Pan) >> 10;
+    s32 pan = Pan;
+    left += ((s64)in * (128 - pan)) >> 10;
+    right += ((s64)in * pan) >> 10;
 }
 
 

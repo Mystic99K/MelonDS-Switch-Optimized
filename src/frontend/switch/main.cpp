@@ -343,7 +343,7 @@ void AudioOutput(void *args)
 
             if (refillBuf)
             {
-                PerfStats::ScopedCoreTimer coreTimer(2);
+                PerfStats::ScopedCoreTimer coreTimer(0);
                 s16* data = (s16*)AudMemPool + refillBuf->start_sample_offset * 2;
 
                 int nSamples = SPU::ReadOutput(data, 768);
@@ -440,7 +440,7 @@ void Init()
     threadCreate(&EmuThread, EmuThreadFunc, nullptr, nullptr, 1024*1024*2, 0x2B, 1);
     threadStart(&EmuThread);
 
-    threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 2);
+    threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 0);
     threadStart(&AudioThread);
 
     hidGetSixAxisSensorHandles(JoyconSixaxisHandles, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);

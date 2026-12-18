@@ -29,6 +29,12 @@
 #ifdef JIT_ENABLED
 #include "ARMJIT.h"
 #include "ARMJIT_Memory.h"
+#include "ARMJIT_x64/ARMJIT_Offsets.h"
+static_assert(offsetof(ARM, Num) == ARM_Num_offset, "");
+static_assert(offsetof(ARM, Cycles) == ARM_Cycles_offset, "");
+static_assert(offsetof(ARM, StopExecution) == ARM_StopExecution_offset, "");
+static_assert(offsetof(ARM, R[15]) == ARM_R15_offset, "");
+static_assert(offsetof(ARM, CPSR) == ARM_CPSR_offset, "");
 #endif
 
 // instruction timing notes
@@ -657,7 +663,20 @@ void ARMv5::ExecuteJIT()
 
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
+        {
+#ifdef __aarch64__
+            s32 cyclesToRun = (s32)(NDS::ARM9Target - NDS::ARM9Timestamp);
+            u64 chained = ARM_DispatchLoop(this, block, FastBlockLookup,
+                FastBlockLookupStart, FastBlockLookupSize, ARMJIT::JitRXBase, cyclesToRun);
+            if (chained)
+            {
+                PerfStats::RecordJitBlockExec(chained);
+                PerfStats::RecordJitCacheHit(chained);
+            }
+#else
             ARM_Dispatch(this, block);
+#endif
+        }
         else
             ARMJIT::CompileBlock(this);
 
@@ -811,7 +830,20 @@ void ARMv4::ExecuteJIT()
 
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
+        {
+#ifdef __aarch64__
+            s32 cyclesToRun = (s32)(NDS::ARM7Target - NDS::ARM7Timestamp);
+            u64 chained = ARM_DispatchLoop(this, block, FastBlockLookup,
+                FastBlockLookupStart, FastBlockLookupSize, ARMJIT::JitRXBase, cyclesToRun);
+            if (chained)
+            {
+                PerfStats::RecordJitBlockExec(chained);
+                PerfStats::RecordJitCacheHit(chained);
+            }
+#else
             ARM_Dispatch(this, block);
+#endif
+        }
         else
             ARMJIT::CompileBlock(this);
 

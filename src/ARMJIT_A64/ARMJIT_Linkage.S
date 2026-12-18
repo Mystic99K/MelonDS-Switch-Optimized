@@ -27,22 +27,28 @@
 .p2align 4,,15
 
 #ifdef __APPLE__
-.global _ARM_Dispatch
-_ARM_Dispatch:
+.global _ARM_DispatchLoop
+_ARM_DispatchLoop:
 #else
-.global ARM_Dispatch
-ARM_Dispatch:
+.global ARM_DispatchLoop
+ARM_DispatchLoop:
 #endif
-    stp x19, x20, [sp, #-96]!
+    stp x19, x20, [sp, #-144]!
     stp x21, x22, [sp, #16]
     stp x23, x24, [sp, #32]
     stp x25, x26, [sp, #48]
     stp x27, x28, [sp, #64]
     stp x29, x30, [sp, #80]
 
+    stp x2, x5, [sp, #96]
+    ldr w7, [x0, #ARM_Num_offset]
+    stp w3, w4, [sp, #112]
+    stp w6, w7, [sp, #120]
+    str xzr, [sp, #128]
+
     mov RCPU, x0
-    ldr RCycles, [RCPU, ARM_Cycles_offset]
-    ldr RCPSR, [RCPU, ARM_CPSR_offset]
+    ldr RCycles, [RCPU, #ARM_Cycles_offset]
+    ldr RCPSR, [RCPU, #ARM_CPSR_offset]
 
     br x1
 
@@ -55,15 +61,53 @@ _ARM_Ret:
 .global ARM_Ret
 ARM_Ret:
 #endif
-    str RCycles, [RCPU, ARM_Cycles_offset]
-    str RCPSR, [RCPU, ARM_CPSR_offset]
+    // Fast-path block chaining: stay in AArch64 assembly while within slice,
+    // no StopExecution, PC in current FastBlockLookup region, and cache hit.
+    ldr w0, [sp, #120]              // cyclesToRun
+    cmp RCycles, w0
+    b.ge .Lexit
+
+    ldr w1, [RCPU, #ARM_StopExecution_offset]
+    cbnz w1, .Lexit
+
+    ldr w0, [RCPU, #ARM_R15_offset]
+    tst RCPSR, #0x20
+    mov w1, #2
+    mov w2, #4
+    csel w1, w1, w2, ne
+    sub w0, w0, w1                  // w0 = instrAddr
+
+    ldp w1, w2, [sp, #112]          // w1 = lookupStart, w2 = lookupSize
+    sub w3, w0, w1                  // w3 = offset
+    cmp w3, w2
+    b.hs .Lexit
+
+    ldp x4, x5, [sp, #96]           // x4 = fastBlockLookup, x5 = jitRXBase
+    lsr w3, w3, #1
+    ldr x6, [x4, w3, uxtw #3]       // x6 = fastBlockLookup[offset >> 1]
+    ldr w7, [sp, #124]              // w7 = num
+    orr w0, w0, w7                  // w0 = instrAddr | num
+    lsr x7, x6, #32
+    cmp x7, w0, uxtw
+    b.ne .Lexit
+
+    ldr x8, [sp, #128]
+    add x8, x8, #1
+    str x8, [sp, #128]
+    add x1, x5, w6, uxtw
+    br x1
+
+.Lexit:
+    str RCycles, [RCPU, #ARM_Cycles_offset]
+    str RCPSR, [RCPU, #ARM_CPSR_offset]
+    ldr x0, [sp, #128]
 
     ldp x29, x30, [sp, #80]
     ldp x27, x28, [sp, #64]
     ldp x25, x26, [sp, #48]
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #96
+    ldp x19, x20, [sp], #144
 
     ret
 
