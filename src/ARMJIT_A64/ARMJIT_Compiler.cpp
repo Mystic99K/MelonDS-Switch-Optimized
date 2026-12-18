@@ -718,6 +718,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     ConstantCycles = 0;
     RegCache = RegisterCache<Compiler, ARM64Reg>(this, instrs, instrsCount, true);
     CPSRDirty = false;
+    HasDirectLink = false;
 
     if (hasMemInstr)
         MOVP2R(RMemBase, Num == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);
@@ -845,6 +846,33 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
     if (ConstantCycles)
         ADD(RCycles, RCycles, ConstantCycles);
+
+    if (HasDirectLink)
+    {
+        MOVP2R(X0, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
+        MOVP2R(X1, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
+        LDR(INDEX_UNSIGNED, X2, X0, 0);
+        SXTW(X3, RCycles);
+        ADD(X2, X2, X3);
+        STR(INDEX_UNSIGNED, X2, X0, 0);
+        MOV(RCycles, WZR);
+
+        LDR(INDEX_UNSIGNED, W3, RCPU, offsetof(ARM, StopExecution));
+        FixupBranch exitStop = CBNZ(W3);
+        LDR(INDEX_UNSIGNED, X3, X1, 0);
+        CMP(X2, X3);
+        FixupBranch exitTime = B(CC_HS);
+
+        DirectLinkSite site;
+        site.RWPtr = GetWriteableRWPtr();
+        site.RXPtr = (u8*)GetRXPtr();
+        Write32(0xD503201F); // NOP (falls through to ARM_Ret until linked)
+        DirectLinks[MakeLinkKey(Num, DirectLinkTargetThumb, DirectLinkTargetAddr)].push_back(site);
+
+        SetJumpTarget(exitStop);
+        SetJumpTarget(exitTime);
+    }
+
     QuickTailCall(X0, ARM_Ret);
 
     FlushIcacheSection(blockStart, (u8*)GetRXPtr());
@@ -852,9 +880,44 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     return res;
 }
 
+void Compiler::LinkIncomingBlocks(u32 num, bool thumb, u32 blockAddr, JitBlockEntry entry)
+{
+    auto it = DirectLinks.find(MakeLinkKey(num, thumb, blockAddr));
+    if (it == DirectLinks.end())
+        return;
+
+    for (const DirectLinkSite& site : it->second)
+    {
+        ptrdiff_t delta = (u8*)entry - site.RXPtr;
+        if (delta >= -(1 << 27) && delta < (1 << 27) && (delta & 3) == 0)
+        {
+            u32 instr = 0x14000000 | (((u32)delta >> 2) & 0x03FFFFFF);
+            *(u32*)site.RWPtr = instr;
+            FlushIcacheSection(site.RXPtr, site.RXPtr + 4);
+        }
+    }
+}
+
+void Compiler::UnlinkIncomingBlocks(u32 num, u32 blockAddr)
+{
+    for (int t = 0; t < 2; t++)
+    {
+        auto it = DirectLinks.find(MakeLinkKey(num, t != 0, blockAddr));
+        if (it == DirectLinks.end())
+            continue;
+
+        for (const DirectLinkSite& site : it->second)
+        {
+            *(u32*)site.RWPtr = 0xD503201F; // NOP -> falls through to ARM_Ret
+            FlushIcacheSection(site.RXPtr, site.RXPtr + 4);
+        }
+    }
+}
+
 void Compiler::Reset()
 {
     LoadStorePatches.clear();
+    DirectLinks.clear();
 
     SetCodePtr(0);
     OtherCodeRegion = JitMemMainSize;

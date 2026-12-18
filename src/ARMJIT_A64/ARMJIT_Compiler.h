@@ -28,6 +28,7 @@
 #include "../ARMJIT_RegisterCache.h"
 
 #include <unordered_map>
+#include <vector>
 
 namespace ARMJIT
 {
@@ -90,6 +91,12 @@ struct LoadStorePatch
     void* PatchFunc;
     s32 PatchOffset;
     u32 PatchSize;
+};
+
+struct DirectLinkSite
+{
+    u8* RWPtr;
+    u8* RXPtr;
 };
 
 class Compiler : public Arm64Gen::ARM64XEmitter
@@ -236,6 +243,13 @@ public:
     bool IsJITFault(u8* pc);
     u8* RewriteMemAccess(u8* pc);
 
+    static u64 MakeLinkKey(u32 num, bool thumb, u32 blockAddr)
+    {
+        return ((u64)num << 33) | ((u64)(thumb ? 1 : 0) << 32) | blockAddr;
+    }
+    void LinkIncomingBlocks(u32 num, bool thumb, u32 blockAddr, JitBlockEntry entry);
+    void UnlinkIncomingBlocks(u32 num, u32 blockAddr);
+
     void SwapCodeRegion()
     {
         ptrdiff_t offset = GetCodeOffset();
@@ -261,6 +275,11 @@ public:
     u32 JitMemMainSize;
 
     std::unordered_map<ptrdiff_t, LoadStorePatch> LoadStorePatches; 
+    std::unordered_map<u64, std::vector<DirectLinkSite>> DirectLinks;
+
+    bool HasDirectLink = false;
+    u32 DirectLinkTargetAddr = 0;
+    bool DirectLinkTargetThumb = false;
 
     RegisterCache<Compiler, Arm64Gen::ARM64Reg> RegCache;
 

@@ -663,20 +663,7 @@ void ARMv5::ExecuteJIT()
 
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
-        {
-#ifdef __aarch64__
-            u64 chained = ARM_DispatchLoop(this, block, FastBlockLookup,
-                FastBlockLookupStart, FastBlockLookupSize, ARMJIT::JitRXBase,
-                &NDS::ARM9Timestamp, &NDS::ARM9Target);
-            if (chained)
-            {
-                PerfStats::RecordJitBlockExec(chained);
-                PerfStats::RecordJitCacheHit(chained);
-            }
-#else
             ARM_Dispatch(this, block);
-#endif
-        }
         else
             ARMJIT::CompileBlock(this);
 
@@ -830,20 +817,7 @@ void ARMv4::ExecuteJIT()
 
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
-        {
-#ifdef __aarch64__
-            u64 chained = ARM_DispatchLoop(this, block, FastBlockLookup,
-                FastBlockLookupStart, FastBlockLookupSize, ARMJIT::JitRXBase,
-                &NDS::ARM7Timestamp, &NDS::ARM7Target);
-            if (chained)
-            {
-                PerfStats::RecordJitBlockExec(chained);
-                PerfStats::RecordJitCacheHit(chained);
-            }
-#else
             ARM_Dispatch(this, block);
-#endif
-        }
         else
             ARMJIT::CompileBlock(this);
 

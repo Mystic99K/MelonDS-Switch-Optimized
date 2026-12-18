@@ -342,7 +342,7 @@ static void AsyncGeomThreadFunc(void*)
         else
         {
             bool woke = false;
-            for (int spin = 0; spin < 128; spin++)
+            for (int spin = 0; spin < 16384; spin++)
             {
                 if (AsyncTail.load(std::memory_order_acquire) != head ||
                     !AsyncRunning.load(std::memory_order_acquire))
@@ -2524,7 +2524,7 @@ void Run()
             if (pushed)
             {
                 AsyncTail.store(tail, std::memory_order_release);
-                if (AsyncWaiting.load(std::memory_order_acquire))
+                if (__builtin_expect(AsyncWaiting.load(std::memory_order_relaxed), 0))
                 {
                     mutexLock(&AsyncMutex);
                     condvarWakeOne(&AsyncCond);

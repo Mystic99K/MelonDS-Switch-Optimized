@@ -116,9 +116,14 @@ void ClearFrameState() noexcept
 
 float ClampPct(float v) noexcept
 {
-    if (v < 0.0f) return 0.0f;
+    if (v <= 0.0f) return 0.0f;
     if (v > 100.0f) return 100.0f;
     return v;
+}
+
+float SanitizeNonNeg(float v) noexcept
+{
+    return (v <= 0.0f || (v > -0.05f && v < 0.0f)) ? 0.0f : v;
 }
 
 void ClassifyBottleneck(const Snapshot& snap, Bottleneck& outBottleneck, float& outPct) noexcept
@@ -305,6 +310,8 @@ void EndFrame() noexcept
             gMetricSumUs[i] -= gMetricHistoryUs[i][slot];
         gMetricHistoryUs[i][slot] = lastUs;
         gMetricSumUs[i] += lastUs;
+        if (gMetricSumUs[i] < 0.0f)
+            gMetricSumUs[i] = 0.0f;
 
         if (lastUs > gMetricPeakUs[i])
             gMetricPeakUs[i] = lastUs;
@@ -450,17 +457,17 @@ int FormatHudCompact(const Snapshot& snap, char* buf, size_t bufSize) noexcept
     if (!buf || bufSize == 0)
         return 0;
 
-    const float frameMs = snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].AvgUs * 0.001f;
+    const float frameMs = SanitizeNonNeg(snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].AvgUs * 0.001f);
     return std::snprintf(
         buf, bufSize,
         "FPS: %.1f (%.2f ms) | Limit: %s (%.0f%%) | C0:%.0f%% C1:%.0f%% C2:%.0f%%",
-        snap.Fps,
+        SanitizeNonNeg(snap.Fps),
         frameMs,
         BottleneckToString(snap.ActiveBottleneck),
-        snap.BottleneckPct,
-        snap.CoreUtilPct[0],
-        snap.CoreUtilPct[1],
-        snap.CoreUtilPct[2]
+        SanitizeNonNeg(snap.BottleneckPct),
+        SanitizeNonNeg(snap.CoreUtilPct[0]),
+        SanitizeNonNeg(snap.CoreUtilPct[1]),
+        SanitizeNonNeg(snap.CoreUtilPct[2])
     );
 }
 
@@ -475,13 +482,13 @@ int FormatHudDetailed(const Snapshot& snap, char* buf, size_t bufSize) noexcept
         "Cores: C0 %.1f%% | C1 %.1f%% | C2 %.1f%%\n"
         "Metric          Last(us)   Avg(us)  Peak(us)\n",
         snap.FrameCount,
-        snap.Fps,
-        snap.InstantFps,
+        SanitizeNonNeg(snap.Fps),
+        SanitizeNonNeg(snap.InstantFps),
         BottleneckToString(snap.ActiveBottleneck),
-        snap.BottleneckPct,
-        snap.CoreUtilPct[0],
-        snap.CoreUtilPct[1],
-        snap.CoreUtilPct[2]
+        SanitizeNonNeg(snap.BottleneckPct),
+        SanitizeNonNeg(snap.CoreUtilPct[0]),
+        SanitizeNonNeg(snap.CoreUtilPct[1]),
+        SanitizeNonNeg(snap.CoreUtilPct[2])
     );
 
     if (written < 0)
@@ -498,7 +505,7 @@ int FormatHudDetailed(const Snapshot& snap, char* buf, size_t bufSize) noexcept
         int n = std::snprintf(
             buf + offset, bufSize - offset,
             "%-14s %8.1f  %8.1f  %8.1f\n",
-            MetricName(m), s.LastUs, s.AvgUs, s.PeakUs
+            MetricName(m), SanitizeNonNeg(s.LastUs), SanitizeNonNeg(s.AvgUs), SanitizeNonNeg(s.PeakUs)
         );
         if (n < 0)
             break;

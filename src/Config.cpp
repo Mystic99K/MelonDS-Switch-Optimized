@@ -50,7 +50,11 @@ int AsyncGPU3D = 0;
 
 #ifdef JIT_ENABLED
 int JIT_Enable = false;
+#ifdef __SWITCH__
+int JIT_MaxBlockSize = 64;
+#else
 int JIT_MaxBlockSize = 32;
+#endif
 int JIT_BranchOptimisations = true;
 int JIT_LiteralOptimisations = true;
 int JIT_FastMemory = true;
@@ -80,7 +84,11 @@ ConfigEntry ConfigFile[] =
 
 #ifdef JIT_ENABLED
     {"JIT_Enable", 0, &JIT_Enable, 0, NULL, 0},
+#ifdef __SWITCH__
+    {"JIT_MaxBlockSize", 0, &JIT_MaxBlockSize, 64, NULL, 0},
+#else
     {"JIT_MaxBlockSize", 0, &JIT_MaxBlockSize, 32, NULL, 0},
+#endif
     {"JIT_BranchOptimisations", 0, &JIT_BranchOptimisations, 1, NULL, 0},
     {"JIT_LiteralOptimisations", 0, &JIT_LiteralOptimisations, 1, NULL, 0},
     #ifdef __APPLE__

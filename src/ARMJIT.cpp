@@ -612,6 +612,11 @@ void CompileBlock(ARM* cpu)
         }
 
         // some memory has been remapped
+#ifdef __aarch64__
+        JitEnableWrite();
+        JITCompiler->UnlinkIncomingBlocks(cpu->Num, blockAddr);
+        JitEnableExecute();
+#endif
         RetireJitBlock(existingBlockIt->second);        
         map.erase(existingBlockIt);
     }
@@ -954,6 +959,22 @@ void CompileBlock(ARM* cpu)
     u64* entry = &FastBlockLookupRegions[(localAddr >> 27)][(localAddr & 0x7FFFFFF) / 2];
     *entry = ((u64)blockAddr | cpu->Num) << 32;
     *entry |= JITCompiler->SubEntryOffset(block->EntryPoint);
+
+#ifdef __aarch64__
+    JitEnableWrite();
+    JITCompiler->LinkIncomingBlocks(cpu->Num, thumb, blockAddr, block->EntryPoint);
+    if (!mayRestore && JITCompiler->HasDirectLink)
+    {
+        auto& targetMap = cpu->Num == 0 ? JitBlocks9 : JitBlocks7;
+        auto targetIt = targetMap.find(JITCompiler->DirectLinkTargetAddr);
+        if (targetIt != targetMap.end())
+        {
+            JITCompiler->LinkIncomingBlocks(cpu->Num, JITCompiler->DirectLinkTargetThumb,
+                JITCompiler->DirectLinkTargetAddr, targetIt->second->EntryPoint);
+        }
+    }
+    JitEnableExecute();
+#endif
 }
 
 void InvalidateByAddr(u32 localAddr)
@@ -1035,6 +1056,11 @@ void InvalidateByAddr(u32 localAddr)
         }
 
         FastBlockLookupRegions[block->StartAddrLocal >> 27][(block->StartAddrLocal & 0x7FFFFFF) / 2] = (u64)UINT32_MAX << 32;
+#ifdef __aarch64__
+        JitEnableWrite();
+        JITCompiler->UnlinkIncomingBlocks(block->Num, block->StartAddr);
+        JitEnableExecute();
+#endif
         if (block->Num == 0)
             JitBlocks9.erase(block->StartAddr);
         else

@@ -1611,22 +1611,24 @@ void RunTimer(u32 tid, s32 cycles)
     }
 }
 
-void RunTimers(u32 cpu)
+inline void RunTimers(u32 cpu)
 {
     u32 timermask = TimerCheckMask[cpu];
-    s32 cycles;
+    u64 now = (cpu == 0) ? (ARM9Timestamp >> ARM9ClockShift) : ARM7Timestamp;
 
-    if (cpu == 0)
-        cycles = (ARM9Timestamp >> ARM9ClockShift) - TimerTimestamp[0];
-    else
-        cycles = ARM7Timestamp - TimerTimestamp[1];
+    if (!timermask)
+    {
+        TimerTimestamp[cpu] = now;
+        return;
+    }
+
+    s32 cycles = (s32)(now - TimerTimestamp[cpu]);
+    TimerTimestamp[cpu] = now;
 
     if (timermask & 0x1) RunTimer((cpu<<2)+0, cycles);
     if (timermask & 0x2) RunTimer((cpu<<2)+1, cycles);
     if (timermask & 0x4) RunTimer((cpu<<2)+2, cycles);
     if (timermask & 0x8) RunTimer((cpu<<2)+3, cycles);
-
-    TimerTimestamp[cpu] += cycles;
 }
 
 

@@ -40,6 +40,7 @@ void Compiler::Comp_JumpTo(u32 addr, bool forceNonConstantCycles)
 
     IrregularCycles = true;
 
+    u32 origAddr = addr;
     u32 newPC;
     u32 cycles = 0;
     bool setupRegion = false;
@@ -166,6 +167,16 @@ void Compiler::Comp_JumpTo(u32 addr, bool forceNonConstantCycles)
     {
         MOVI2R(W0, newPC);
         STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARM, R[15]));
+
+        bool isUnconditional = Thumb
+            ? (CurInstr.Info.Kind == ARMInstrInfo::tk_B || CurInstr.Info.Kind == ARMInstrInfo::tk_BL_LONG)
+            : (CurInstr.Cond() >= 0xE);
+        if (!setupRegion && isUnconditional)
+        {
+            HasDirectLink = true;
+            DirectLinkTargetThumb = (origAddr & 0x1) != 0;
+            DirectLinkTargetAddr = addr;
+        }
     }
     if ((Thumb || CurInstr.Cond() >= 0xE) && !forceNonConstantCycles)
         ConstantCycles += cycles;

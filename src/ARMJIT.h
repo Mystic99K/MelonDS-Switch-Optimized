@@ -71,10 +71,5 @@ void JitEnableExecute();
 }
 
 extern "C" void ARM_Dispatch(ARM* cpu, ARMJIT::JitBlockEntry entry);
-#ifdef __aarch64__
-extern "C" u64 ARM_DispatchLoop(ARM* cpu, ARMJIT::JitBlockEntry entry,
-    u64* fastBlockLookup, u32 lookupStart, u32 lookupSize,
-    u8* jitRXBase, u64* timestampPtr, u64* targetPtr);
-#endif
 
 #endif
