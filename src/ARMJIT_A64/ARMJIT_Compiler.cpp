@@ -698,12 +698,12 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
 
 JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[], int instrsCount, bool hasMemInstr)
 {
-    if (JitMemMainSize - GetCodeOffset() < 1024 * 16)
+    if (JitMemMainSize - GetCodeOffset() < 1024 * 32)
     {
         printf("JIT near memory full, resetting...\n");
         ResetBlockCache();
     }
-    if ((JitMemMainSize +  JitMemSecondarySize) - OtherCodeRegion < 1024 * 8)
+    if ((JitMemMainSize +  JitMemSecondarySize) - OtherCodeRegion < 1024 * 16)
     {
         printf("JIT far memory full, resetting...\n");
         ResetBlockCache();

@@ -23,6 +23,7 @@
 
 #include "ARM.h"
 #include "ARM_InstrInfo.h"
+#include "PerfStats.h"
 
 #if defined(__APPLE__) && defined(__aarch64__)
     #include <pthread.h>
@@ -49,7 +50,20 @@ void CompileBlock(ARM* cpu);
 
 void ResetBlockCache();
 
-JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr);
+extern u8* JitRXBase;
+
+inline JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr)
+{
+    PerfStats::RecordJitBlockExec();
+    u64 entry = entries[offset >> 1];
+    if (__builtin_expect((entry >> 32) == (addr | num), 1))
+    {
+        PerfStats::RecordJitCacheHit();
+        return (JitBlockEntry)(JitRXBase + (u32)entry);
+    }
+    PerfStats::RecordJitCacheMiss();
+    return NULL;
+}
 bool SetupExecutableRegion(u32 num, u32 blockAddr, u64*& entry, u32& start, u32& size);
 
 void JitEnableWrite();

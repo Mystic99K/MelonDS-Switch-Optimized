@@ -19,6 +19,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 #include "NDS.h"
 #include "GPU.h"
 #include "FIFO.h"
@@ -224,7 +227,7 @@ s32 PosMatrixStackPointer;
 s32 TexMatrixStackPointer;
 
 void MatrixLoadIdentity(s32* m);
-void UpdateClipMatrix();
+static inline void UpdateClipMatrix();
 
 
 u32 PolygonMode;
@@ -670,7 +673,7 @@ void MatrixLoad4x3(s32* m, s32* s)
     m[12] = s[9]; m[13] = s[10]; m[14] = s[11]; m[15] = 0x1000;
 }
 
-void UpdateClipMatrix()
+static inline void UpdateClipMatrix()
 {
     if (!ClipMatrixDirty) return;
     ClipMatrixDirty = false;
@@ -1296,26 +1299,41 @@ void CalculateLighting()
         TexCoords[1] = RawTexCoords[1] + (((s64)Normal[0]*TexMatrix[1] + (s64)Normal[1]*TexMatrix[5] + (s64)Normal[2]*TexMatrix[9]) >> 21);
     }
 
-    s32 normaltrans[3];
-    normaltrans[0] = (Normal[0]*VecMatrix[0] + Normal[1]*VecMatrix[4] + Normal[2]*VecMatrix[8]) >> 12;
-    normaltrans[1] = (Normal[0]*VecMatrix[1] + Normal[1]*VecMatrix[5] + Normal[2]*VecMatrix[9]) >> 12;
-    normaltrans[2] = (Normal[0]*VecMatrix[2] + Normal[1]*VecMatrix[6] + Normal[2]*VecMatrix[10]) >> 12;
-
     VertexColor[0] = MatEmission[0];
     VertexColor[1] = MatEmission[1];
     VertexColor[2] = MatEmission[2];
 
-    s32 c = 0;
-    for (int i = 0; i < 4; i++)
+    u32 lightMask = CurPolygonAttr & 0xF;
+    if (!lightMask)
     {
-        if (!(CurPolygonAttr & (1<<i)))
-            continue;
+        NormalPipeline = 7;
+        AddCycles(1);
+        return;
+    }
 
-        // overflow handling (for example, if the normal length is >1)
-        // according to some hardware tests
-        // * diffuse level is saturated to 255
-        // * shininess level mirrors back to 0 and is ANDed with 0xFF, that before being squared
-        // TODO: check how it behaves when the computed shininess is >=0x200
+    s32 normaltrans[4];
+#ifdef __aarch64__
+    {
+        int32x4_t r0 = vld1q_s32(&VecMatrix[0]);
+        int32x4_t r1 = vld1q_s32(&VecMatrix[4]);
+        int32x4_t r2 = vld1q_s32(&VecMatrix[8]);
+        int32x4_t res = vmulq_n_s32(r0, Normal[0]);
+        res = vmlaq_n_s32(res, r1, Normal[1]);
+        res = vmlaq_n_s32(res, r2, Normal[2]);
+        res = vshrq_n_s32(res, 12);
+        vst1q_s32(normaltrans, res);
+    }
+#else
+    normaltrans[0] = (Normal[0]*VecMatrix[0] + Normal[1]*VecMatrix[4] + Normal[2]*VecMatrix[8]) >> 12;
+    normaltrans[1] = (Normal[0]*VecMatrix[1] + Normal[1]*VecMatrix[5] + Normal[2]*VecMatrix[9]) >> 12;
+    normaltrans[2] = (Normal[0]*VecMatrix[2] + Normal[1]*VecMatrix[6] + Normal[2]*VecMatrix[10]) >> 12;
+#endif
+
+    s32 c = 0;
+    while (lightMask)
+    {
+        int i = __builtin_ctz(lightMask);
+        lightMask &= lightMask - 1;
 
         s32 difflevel = (-(LightDirection[i][0]*normaltrans[0] +
                          LightDirection[i][1]*normaltrans[1] +
@@ -1333,22 +1351,23 @@ void CalculateLighting()
 
         if (UseShininessTable)
         {
-            // checkme
             shinelevel >>= 1;
             shinelevel = ShininessTable[shinelevel];
         }
 
-        VertexColor[0] += ((MatSpecular[0] * LightColor[i][0] * shinelevel) >> 13);
-        VertexColor[0] += ((MatDiffuse[0] * LightColor[i][0] * difflevel) >> 13);
-        VertexColor[0] += ((MatAmbient[0] * LightColor[i][0]) >> 5);
+        s32 lc0 = LightColor[i][0];
+        s32 lc1 = LightColor[i][1];
+        s32 lc2 = LightColor[i][2];
 
-        VertexColor[1] += ((MatSpecular[1] * LightColor[i][1] * shinelevel) >> 13);
-        VertexColor[1] += ((MatDiffuse[1] * LightColor[i][1] * difflevel) >> 13);
-        VertexColor[1] += ((MatAmbient[1] * LightColor[i][1]) >> 5);
-
-        VertexColor[2] += ((MatSpecular[2] * LightColor[i][2] * shinelevel) >> 13);
-        VertexColor[2] += ((MatDiffuse[2] * LightColor[i][2] * difflevel) >> 13);
-        VertexColor[2] += ((MatAmbient[2] * LightColor[i][2]) >> 5);
+        VertexColor[0] += ((MatSpecular[0] * lc0 * shinelevel) >> 13)
+                        + ((MatDiffuse[0] * lc0 * difflevel) >> 13)
+                        + ((MatAmbient[0] * lc0) >> 5);
+        VertexColor[1] += ((MatSpecular[1] * lc1 * shinelevel) >> 13)
+                        + ((MatDiffuse[1] * lc1 * difflevel) >> 13)
+                        + ((MatAmbient[1] * lc1) >> 5);
+        VertexColor[2] += ((MatSpecular[2] * lc2 * shinelevel) >> 13)
+                        + ((MatDiffuse[2] * lc2 * difflevel) >> 13)
+                        + ((MatAmbient[2] * lc2) >> 5);
 
         if (VertexColor[0] > 31) VertexColor[0] = 31;
         if (VertexColor[1] > 31) VertexColor[1] = 31;
@@ -1357,7 +1376,6 @@ void CalculateLighting()
         c++;
     }
 
-    if (c < 1) c = 1;
     NormalPipeline = 7;
     AddCycles(c);
 }
@@ -2340,9 +2358,13 @@ void VBlank()
 
                     // apply Y-sorting
 
-                    std::stable_sort(RenderPolygonRAM.begin(),
-                        RenderPolygonRAM.begin() + ((FlushAttributes & 0x1) ? NumOpaquePolygons : NumPolygons),
-                        YSort);
+                    u32 sortCount = (FlushAttributes & 0x1) ? NumOpaquePolygons : NumPolygons;
+                    if (sortCount > 1)
+                    {
+                        std::stable_sort(RenderPolygonRAM.begin(),
+                            RenderPolygonRAM.begin() + sortCount,
+                            YSort);
+                    }
                 }
 
                 RenderNumPolygons = NumPolygons;

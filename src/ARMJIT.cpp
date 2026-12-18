@@ -57,6 +57,7 @@ namespace ARMJIT
 //#define JIT_DEBUGPRINT(msg, ...) printf(msg, ## __VA_ARGS__)
 
 Compiler* JITCompiler;
+u8* JitRXBase = nullptr;
 
 
 std::unordered_map<u32, JitBlock*> JitBlocks9;
@@ -312,6 +313,7 @@ INSTANTIATE_SLOWMEM(1)
 void Init()
 {
     JITCompiler = new Compiler();
+    JitRXBase = (u8*)JITCompiler->AddEntryOffset(0);
 
     ARMJIT_Memory::Init();
 }
@@ -579,8 +581,8 @@ void CompileBlock(ARM* cpu)
 
     if (Config::JIT_MaxBlockSize < 1)
         Config::JIT_MaxBlockSize = 1;
-    if (Config::JIT_MaxBlockSize > 32)
-        Config::JIT_MaxBlockSize = 32;
+    if (Config::JIT_MaxBlockSize > 64)
+        Config::JIT_MaxBlockSize = 64;
 
     u32 blockAddr = cpu->R[15] - (thumb ? 2 : 4);
 
@@ -1068,18 +1070,7 @@ void CheckAndInvalidate(u32 addr)
         InvalidateByAddr(localAddr);
 }
 
-JitBlockEntry LookUpBlock(u32 num, u64* entries, u32 offset, u32 addr)
-{
-    PerfStats::RecordJitBlockExec();
-    u64* entry = &entries[offset / 2];
-    if (*entry >> 32 == (addr | num))
-    {
-        PerfStats::RecordJitCacheHit();
-        return JITCompiler->AddEntryOffset((u32)*entry);
-    }
-    PerfStats::RecordJitCacheMiss();
-    return NULL;
-}
+// LookUpBlock is inlined in ARMJIT.h
 
 void blockSanityCheck(u32 num, u32 blockAddr, JitBlockEntry entry)
 {

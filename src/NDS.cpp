@@ -35,6 +35,9 @@
 #include "Platform.h"
 #include "PerfStats.h"
 #include "NDSCart_SRAMManager.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 #ifdef JIT_ENABLED
 #include "ARMJIT.h"
@@ -1024,6 +1027,10 @@ u32 RunFrame()
                     DMAs[7]->Run<ConsoleType>();
                     if (ConsoleType == 1) DSi::RunNDMAs(1);
                 }
+                else if (ARM7->Halted == 1 && !HaltInterrupted(1))
+                {
+                    ARM7Timestamp = ARM7Target;
+                }
                 else
                 {
                     PerfStats::ScopedTimer arm7Timer(PerfStats::Metric::Arm7Cpu);
@@ -1078,7 +1085,11 @@ u32 RunFrame()
     PerfStats::BeginFrame();
     u32 res;
     {
+#ifdef __SWITCH__
+        PerfStats::ScopedCoreTimer coreTimer(static_cast<u32>(svcGetCurrentProcessorNumber()));
+#else
         PerfStats::ScopedCoreTimer coreTimer(0);
+#endif
 #ifdef JIT_ENABLED
         if (Config::JIT_Enable)
             res = NDS::ConsoleType == 1

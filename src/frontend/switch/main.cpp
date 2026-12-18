@@ -154,6 +154,28 @@ BoxGui::Rect BotScreenRect;
 int ScreenKinds[Frontend::MaxScreenTransforms];
 
 Thread AudioThread;
+Thread EmuThread;
+
+Mutex EmuStateMutex;
+CondVar EmuWakeCond;
+CondVar EmuPausedCond;
+bool EmuThreadShouldRun = false;
+bool EmuThreadRunning = false;
+bool EmuThreadQuit = false;
+
+struct SharedInputState
+{
+    u32 KeyMask = 0xFFF;
+    bool TouchDown = false;
+    u16 TouchX = 0;
+    u16 TouchY = 0;
+    bool FeedMicNoise = false;
+    bool LidClosed = false;
+    bool FastForward = false;
+};
+Mutex InputStateMutex;
+SharedInputState LatestInput;
+std::atomic<u16> PowerControl9Atomic{0};
 
 int State;
 std::atomic<int> StateAtomic;
@@ -193,6 +215,97 @@ void RecalibrateGyro(HidSixAxisSensorState& values)
     xv_norm(GyroCalibrationUp, GyroCalibrationUp, 3);
     xv_norm(GyroCalibrationRight, GyroCalibrationRight, 3);
     xv_norm(GyroCalibrationForward, GyroCalibrationForward, 3);
+}
+
+void EmuThreadPauseAndWait()
+{
+    mutexLock(&EmuStateMutex);
+    EmuThreadShouldRun = false;
+    while (EmuThreadRunning)
+        condvarWait(&EmuPausedCond, &EmuStateMutex);
+    mutexUnlock(&EmuStateMutex);
+}
+
+void EmuThreadResume()
+{
+    if (!Config::ThreadedEmu)
+        return;
+    mutexLock(&EmuStateMutex);
+    EmuThreadShouldRun = true;
+    condvarWakeAll(&EmuWakeCond);
+    mutexUnlock(&EmuStateMutex);
+}
+
+void EmuThreadFunc(void* args)
+{
+    u64 nextFrameNs = 0;
+
+    while (true)
+    {
+        mutexLock(&EmuStateMutex);
+        while (!EmuThreadShouldRun && !EmuThreadQuit)
+        {
+            EmuThreadRunning = false;
+            condvarWakeAll(&EmuPausedCond);
+            condvarWait(&EmuWakeCond, &EmuStateMutex);
+            nextFrameNs = 0;
+        }
+        if (EmuThreadQuit)
+        {
+            EmuThreadRunning = false;
+            condvarWakeAll(&EmuPausedCond);
+            mutexUnlock(&EmuStateMutex);
+            break;
+        }
+        EmuThreadRunning = true;
+        mutexUnlock(&EmuStateMutex);
+
+        SharedInputState input;
+        mutexLock(&InputStateMutex);
+        input = LatestInput;
+        mutexUnlock(&InputStateMutex);
+
+        if (input.FeedMicNoise)
+            Frontend::Mic_FeedNoise();
+        else
+            Frontend::Mic_FeedSilence();
+        NDS::SetKeyMask(input.KeyMask);
+        if (input.TouchDown)
+            NDS::TouchScreen(input.TouchX, input.TouchY);
+        else
+            NDS::ReleaseScreen();
+        if (input.LidClosed != NDS::IsLidClosed())
+            NDS::SetLidClosed(input.LidClosed);
+
+        u64 frameStart = armGetSystemTick();
+        NDS::RunFrame();
+        u64 frameEnd = armGetSystemTick();
+        u64 frameLength = armTicksToNs(frameEnd - frameStart);
+
+        PowerControl9Atomic.store(NDS::PowerControl9, std::memory_order_relaxed);
+
+        FrametimeHistogram[FrametimeHistogramNextValue] = (float)frameLength * 0.000001f;
+        FrametimeHistogramNextValue++;
+        if (FrametimeHistogramNextValue >= FrametimeHistogramLen)
+            FrametimeHistogramNextValue = 0;
+
+        if (Config::LimitFramerate && !input.FastForward)
+        {
+            constexpr u64 targetStepNs = 1000000000ULL / 60ULL;
+            u64 nowNs = armTicksToNs(frameEnd);
+            if (nextFrameNs == 0 || nowNs > nextFrameNs + targetStepNs * 4)
+                nextFrameNs = nowNs + targetStepNs;
+            else
+                nextFrameNs += targetStepNs;
+
+            if (nextFrameNs > nowNs)
+                svcSleepThread(nextFrameNs - nowNs);
+        }
+        else
+        {
+            nextFrameNs = 0;
+        }
+    }
 }
 
 void AudioOutput(void *args)
@@ -319,6 +432,14 @@ void Init()
     audrvVoiceSetMixFactor(&AudioDrv, 0, 1.0f, 1, 1);
     audrvVoiceStart(&AudioDrv, 0);
 
+    mutexInit(&EmuStateMutex);
+    condvarInit(&EmuWakeCond);
+    condvarInit(&EmuPausedCond);
+    mutexInit(&InputStateMutex);
+
+    threadCreate(&EmuThread, EmuThreadFunc, nullptr, nullptr, 1024*1024*2, 0x2B, 1);
+    threadStart(&EmuThread);
+
     threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 2);
     threadStart(&AudioThread);
 
@@ -340,6 +461,15 @@ void DeInit()
 
     State = emuState_Quit;
     StateAtomic = State;
+
+    mutexLock(&EmuStateMutex);
+    EmuThreadShouldRun = false;
+    EmuThreadQuit = true;
+    condvarWakeAll(&EmuWakeCond);
+    mutexUnlock(&EmuStateMutex);
+
+    threadWaitForExit(&EmuThread);
+    threadClose(&EmuThread);
 
     threadWaitForExit(&AudioThread);
     threadClose(&AudioThread);
@@ -635,7 +765,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
             {
                 MainScreenPosition[2] = MainScreenPosition[1];
                 MainScreenPosition[1] = MainScreenPosition[0];
-                MainScreenPosition[0] = NDS::PowerControl9 >> 15;
+                MainScreenPosition[0] = (Config::ThreadedEmu ? PowerControl9Atomic.load(std::memory_order_relaxed) : NDS::PowerControl9) >> 15;
                 int guess;
                 if (MainScreenPosition[0] == MainScreenPosition[2] &&
                     MainScreenPosition[0] != MainScreenPosition[1])
@@ -685,49 +815,66 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                 }
             }
 
-            if (feedMicNoise)
-                Frontend::Mic_FeedNoise();
-            else
-                Frontend::Mic_FeedSilence();
-            NDS::SetKeyMask(keyMask);
-            if (TouchDown)
-                NDS::TouchScreen((u16)TouchFinalPositionX, (u16)TouchFinalPositionY);
-            else
-                NDS::ReleaseScreen();
-            if (LidClosed != NDS::IsLidClosed())
-                NDS::SetLidClosed(LidClosed);
-
             bool fastForward = Config::TouchscreenMode < 2
                 && (PlatformKeysHeld & (Config::LeftHandedMode ? HidNpadButton_ZR : HidNpadButton_ZL));
-            u64 totalFrameLength = 0;
-            do
-            {
-                u64 frameStart = armGetSystemTick();
-                NDS::RunFrame();
-                u64 frameLength = armTicksToNs(armGetSystemTick() - frameStart);
-                FrametimeHistogram[FrametimeHistogramNextValue] = (float)frameLength * 0.000001f;
-                FrametimeHistogramNextValue++;
-                if (FrametimeHistogramNextValue >= FrametimeHistogramLen)
-                    FrametimeHistogramNextValue = 0;
 
-                totalFrameLength += frameLength;
-                //svcSleepThread(1000*1000*500);
-            } while ((!Config::LimitFramerate || fastForward) && totalFrameLength < 1000000000/60);
+            if (Config::ThreadedEmu)
+            {
+                mutexLock(&InputStateMutex);
+                LatestInput.KeyMask = keyMask;
+                LatestInput.TouchDown = TouchDown;
+                LatestInput.TouchX = (u16)TouchFinalPositionX;
+                LatestInput.TouchY = (u16)TouchFinalPositionY;
+                LatestInput.FeedMicNoise = feedMicNoise;
+                LatestInput.LidClosed = LidClosed;
+                LatestInput.FastForward = fastForward;
+                mutexUnlock(&InputStateMutex);
+            }
+            else
+            {
+                if (feedMicNoise)
+                    Frontend::Mic_FeedNoise();
+                else
+                    Frontend::Mic_FeedSilence();
+                NDS::SetKeyMask(keyMask);
+                if (TouchDown)
+                    NDS::TouchScreen((u16)TouchFinalPositionX, (u16)TouchFinalPositionY);
+                else
+                    NDS::ReleaseScreen();
+                if (LidClosed != NDS::IsLidClosed())
+                    NDS::SetLidClosed(LidClosed);
+
+                u64 totalFrameLength = 0;
+                do
+                {
+                    u64 frameStart = armGetSystemTick();
+                    NDS::RunFrame();
+                    u64 frameLength = armTicksToNs(armGetSystemTick() - frameStart);
+                    FrametimeHistogram[FrametimeHistogramNextValue] = (float)frameLength * 0.000001f;
+                    FrametimeHistogramNextValue++;
+                    if (FrametimeHistogramNextValue >= FrametimeHistogramLen)
+                        FrametimeHistogramNextValue = 0;
+
+                    totalFrameLength += frameLength;
+                    //svcSleepThread(1000*1000*500);
+                } while ((!Config::LimitFramerate || fastForward) && totalFrameLength < 1000000000/60);
+            }
         }
     }
 
     if (State != emuState_Nothing)
     {
-        Gfx::WaitForFenceReady(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferReady[GPU::FrontBuffer]);
+        int frontBuf = GPU::FrontBuffer;
+        Gfx::WaitForFenceReady(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferReady[frontBuf]);
         Gfx::SetSampler((Config::Filtering == 0 ? Gfx::sampler_Nearest : Gfx::sampler_Linear) | Gfx::sampler_ClampToEdge);
         for (int i = 0; i < ScreensVisible; i++)
         {
-            Gfx::DrawRectangle(FramebufferTextures[GPU::FrontBuffer][ScreenKinds[i]], 
+            Gfx::DrawRectangle(FramebufferTextures[frontBuf][ScreenKinds[i]], 
                 ScreenPoints[i][0], ScreenPoints[i][1],
                 ScreenPoints[i][2], ScreenPoints[i][3],
                 {0.f, 0.f}, {256.f, 192.f});
         }
-        Gfx::SignalFence(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferPresented[GPU::FrontBuffer]);
+        Gfx::SignalFence(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferPresented[frontBuf]);
     }
 
     if (State == emuState_Running && touchUseCursor)
@@ -747,7 +894,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                 : GFX_NINTENDOFONT_WII_HAND);
     }
 
-    if (Config::ShowPerformanceMetrics && State == emuState_Running)
+    if (Config::ShowPerformanceMetrics && Config::PerfHudMode == 0 && State == emuState_Running)
     {
         Gfx::DrawRectangle({0.f, 0.f}, {4.f*FrametimeHistogramLen, TextLineHeight * 4.f}, DarkColorTransparent);
         float sum = 0.f, max = 0.f, min = infinityf();
@@ -782,7 +929,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
             PerfStats::FormatHudDetailed(snap, hudBuf, sizeof(hudBuf));
 
         const float hudFontSize = TextLineHeight * 0.85f;
-        const float hudOffsetY = Config::ShowPerformanceMetrics ? (TextLineHeight * 4.f + 8.f) : 8.f;
+        const float hudOffsetY = 8.f;
         Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, hudFontSize, hudBuf);
         Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{16.f, 12.f}, DarkColorTransparent);
         Gfx::DrawText(Gfx::SystemFontStandard, {16.f, hudOffsetY + 6.f}, hudFontSize, WidgetColorBright,
@@ -856,6 +1003,7 @@ void LoadROM(const char* file)
         State = emuState_Running;
         StateAtomic = State;
         CurrentUiScreen = uiScreen_Start;
+        EmuThreadResume();
     }
 }
 
@@ -874,6 +1022,7 @@ void LoadBIOS()
         State = emuState_Running;
         StateAtomic = State;
         CurrentUiScreen = uiScreen_Start;
+        EmuThreadResume();
     }
 }
 
@@ -883,12 +1032,17 @@ void SetPause(bool pause)
 
     PlatformKeysHeld = 0;
     assert(State == (pause ? emuState_Running : emuState_Paused));
+    if (pause)
+        EmuThreadPauseAndWait();
     State = pause ? emuState_Paused : emuState_Running;
     StateAtomic = State;
+    if (!pause)
+        EmuThreadResume();
 }
 
 void Stop()
 {
+    EmuThreadPauseAndWait();
     Frontend::UnloadROM(Frontend::ROMSlot_NDS);
     Frontend::UnloadROM(Frontend::ROMSlot_GBA);
     NDS::Stop();
@@ -899,9 +1053,11 @@ void Stop()
 void Reset()
 {
     assert(State != emuState_Running);
+    EmuThreadPauseAndWait();
     Frontend::Reset();
     State = emuState_Running;
     StateAtomic = State;
+    EmuThreadResume();
 }
 
 void DeriveScreenPoints(float* mat, Gfx::Vector2f* points, float scale)
@@ -1032,6 +1188,8 @@ int main(int argc, const char* argv[])
     while (appletMainLoop() && !Done)
     {
         Gfx::StartFrame();
+
+        PerfStats::ScopedCoreTimer core0Timer(0);
 
         int rotation = Config::GlobalRotation;
         int screenWidth = 1280, screenHeight = 720;

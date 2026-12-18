@@ -19,6 +19,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
 #include "Platform.h"
 #include "PerfStats.h"
 #include "NDS.h"
@@ -701,11 +704,22 @@ void Mix(u32 dummy)
         }
     }
 
+#ifdef __aarch64__
+    {
+        int64x2_t lr = { (s64)leftoutput * MasterVolume, (s64)rightoutput * MasterVolume };
+        int64x2_t shifted = vshrq_n_s64(lr, 15);
+        int32x2_t narrowed = vqmovn_s64(shifted);
+        int16x4_t clamped = vqmovn_s32(vcombine_s32(narrowed, narrowed));
+        leftoutput = vget_lane_s16(clamped, 0);
+        rightoutput = vget_lane_s16(clamped, 1);
+    }
+#else
     leftoutput = ((s64)leftoutput * MasterVolume) >> 7;
     rightoutput = ((s64)rightoutput * MasterVolume) >> 7;
 
     leftoutput = std::clamp<s32>(leftoutput >> 8, -0x8000, 0x7FFF);
     rightoutput = std::clamp<s32>(rightoutput >> 8, -0x8000, 0x7FFF);
+#endif
 
     // OutputBufferFrame can never get full because it's
     // transfered to OutputBuffer at the end of the frame

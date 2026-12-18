@@ -66,8 +66,11 @@ void Compiler::Comp_JumpTo(u32 addr, bool forceNonConstantCycles)
         u32 compileTimeCodeCycles = cpu9->RegionCodeCycles;
         cpu9->RegionCodeCycles = regionCodeCycles;
 
-        MOVI2R(W0, regionCodeCycles);
-        STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARMv5, RegionCodeCycles));
+        if (regionCodeCycles != compileTimeCodeCycles)
+        {
+            MOVI2R(W0, regionCodeCycles);
+            STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARMv5, RegionCodeCycles));
+        }
 
         setupRegion = newregion != oldregion;
         if (setupRegion)
@@ -118,10 +121,16 @@ void Compiler::Comp_JumpTo(u32 addr, bool forceNonConstantCycles)
         cpu7->CodeRegion = codeRegion;
         cpu7->CodeCycles = codeCycles;
 
-        MOVI2R(W0, codeRegion);
-        STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARM, CodeRegion));
-        MOVI2R(W0, codeCycles);
-        STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARM, CodeCycles));
+        if (codeRegion != (R15 >> 24))
+        {
+            MOVI2R(W0, codeRegion);
+            STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARM, CodeRegion));
+        }
+        if (codeCycles != (R15 >> 15))
+        {
+            MOVI2R(W0, codeCycles);
+            STR(INDEX_UNSIGNED, W0, RCPU, offsetof(ARM, CodeCycles));
+        }
 
         if (addr & 0x1)
         {
@@ -292,7 +301,8 @@ void Compiler::Comp_JumpTo(Arm64Gen::ARM64Reg addr, bool switchThumb, bool resto
     {
         if (switchThumb)
             CPSRDirty = true;
-        MOV(W0, addr);
+        if (addr != W0)
+            MOV(W0, addr);
         BL((Num ? JumpToFuncs7 : JumpToFuncs9)[switchThumb ? 0 : (Thumb + 1)]);
     }
     else
@@ -365,13 +375,22 @@ void Compiler::T_Comp_BCOND()
 
     Comp_BranchSpecialBehaviour(true);
 
-    FixupBranch skipFailed = B();
-    SetJumpTarget(skipExecute);
-    Comp_AddCycles_C(true);
+    if (CurInstr.BranchFlags & branch_FollowCondNotTaken)
+    {
+        SetJumpTarget(skipExecute);
+        Comp_AddCycles_C(true);
+        Comp_BranchSpecialBehaviour(false);
+    }
+    else
+    {
+        FixupBranch skipFailed = B();
+        SetJumpTarget(skipExecute);
+        Comp_AddCycles_C(true);
 
-    Comp_BranchSpecialBehaviour(false);
+        Comp_BranchSpecialBehaviour(false);
 
-    SetJumpTarget(skipFailed);
+        SetJumpTarget(skipFailed);
+    }
 }
 
 void Compiler::T_Comp_B()

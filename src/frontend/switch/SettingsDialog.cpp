@@ -318,6 +318,9 @@ void DoGui(BoxGui::Frame& parent)
                 Config::DirectBoot = bootDirectly;
             }
             DoCombobox(settingsFrame, settingsSkewer, "Switch CPU clock", "1020 MHz\0" "1224 MHz\0" "1581 MHz\0" "1785 MHz\0" "918 Mhz\0" "816 Mhz\0" "714 Mhz\0", Config::SwitchOverclock);
+            bool threadedEmu = Config::ThreadedEmu;
+            DoCheckbox(settingsFrame, settingsSkewer, "Threaded emulation (Core 1)", threadedEmu);
+            Config::ThreadedEmu = threadedEmu;
         }
         {
             bool jitEnable = Config::JIT_Enable;
@@ -329,7 +332,7 @@ void DoGui(BoxGui::Frame& parent)
             DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT recompiler", jitEnable, true);
             if (jitEnable)
             {
-                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 32);
+                DoSlider(settingsFrame, settingsSkewer, "Maximum block size", Config::JIT_MaxBlockSize, 1, 64);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Branch Optimisations", branchOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Literal Optimisations", literalOptimisations);
                 DoCheckbox(settingsFrame, settingsSkewer, "Enable JIT Fast Memory", fastMemory);

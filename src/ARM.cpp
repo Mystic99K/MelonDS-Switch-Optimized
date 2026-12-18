@@ -642,23 +642,26 @@ void ARMv5::ExecuteJIT()
     while (NDS::ARM9Timestamp < NDS::ARM9Target)
     {
         u32 instrAddr = R[15] - ((CPSR&0x20)?2:4);
+        u32 offset = instrAddr - FastBlockLookupStart;
 
-        if ((instrAddr < FastBlockLookupStart || instrAddr >= (FastBlockLookupStart + FastBlockLookupSize))
-            && !ARMJIT::SetupExecutableRegion(0, instrAddr, FastBlockLookup, FastBlockLookupStart, FastBlockLookupSize))
+        if (__builtin_expect(offset >= FastBlockLookupSize, 0))
         {
-            NDS::ARM9Timestamp = NDS::ARM9Target;
-            printf("ARMv5 PC in non executable region %08X\n", R[15]);
-            return;
+            if (!ARMJIT::SetupExecutableRegion(0, instrAddr, FastBlockLookup, FastBlockLookupStart, FastBlockLookupSize))
+            {
+                NDS::ARM9Timestamp = NDS::ARM9Target;
+                printf("ARMv5 PC in non executable region %08X\n", R[15]);
+                return;
+            }
+            offset = instrAddr - FastBlockLookupStart;
         }
 
-        ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup,
-            instrAddr - FastBlockLookupStart, instrAddr);
-        if (block)
+        ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup, offset, instrAddr);
+        if (__builtin_expect(block != nullptr, 1))
             ARM_Dispatch(this, block);
         else
             ARMJIT::CompileBlock(this);
 
-        if (StopExecution)
+        if (__builtin_expect(StopExecution != 0, 0))
         {
             // this order is crucial otherwise idle loops waiting for an IRQ won't function
             if (IRQ)
@@ -793,23 +796,26 @@ void ARMv4::ExecuteJIT()
     while (NDS::ARM7Timestamp < NDS::ARM7Target)
     {
         u32 instrAddr = R[15] - ((CPSR&0x20)?2:4);
+        u32 offset = instrAddr - FastBlockLookupStart;
 
-        if ((instrAddr < FastBlockLookupStart || instrAddr >= (FastBlockLookupStart + FastBlockLookupSize))
-            && !ARMJIT::SetupExecutableRegion(1, instrAddr, FastBlockLookup, FastBlockLookupStart, FastBlockLookupSize))
+        if (__builtin_expect(offset >= FastBlockLookupSize, 0))
         {
-            NDS::ARM7Timestamp = NDS::ARM7Target;
-            printf("ARMv4 PC in non executable region %08X\n", R[15]);
-            return;
+            if (!ARMJIT::SetupExecutableRegion(1, instrAddr, FastBlockLookup, FastBlockLookupStart, FastBlockLookupSize))
+            {
+                NDS::ARM7Timestamp = NDS::ARM7Target;
+                printf("ARMv4 PC in non executable region %08X\n", R[15]);
+                return;
+            }
+            offset = instrAddr - FastBlockLookupStart;
         }
 
-        ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup,
-            instrAddr - FastBlockLookupStart, instrAddr);
-        if (block)
+        ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup, offset, instrAddr);
+        if (__builtin_expect(block != nullptr, 1))
             ARM_Dispatch(this, block);
         else
             ARMJIT::CompileBlock(this);
 
-        if (StopExecution)
+        if (__builtin_expect(StopExecution != 0, 0))
         {
             if (IRQ)
                 TriggerIRQ();

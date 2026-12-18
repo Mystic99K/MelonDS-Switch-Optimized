@@ -95,8 +95,15 @@ struct Snapshot
     float BottleneckPct;
 };
 
-// Internal enabled flag exposed for zero-overhead inline checks.
+// Internal state exposed for zero-overhead inline hot-path updates.
 extern std::atomic<bool> gEnabled;
+extern u64 gEmuMetricTicks[MetricCount];
+extern std::atomic<u64> gCrossCoreMetricTicks[MetricCount];
+extern u64 gJitFrameBlockExecs;
+extern u64 gJitFrameCacheHits;
+extern u64 gJitFrameCacheMisses;
+extern u64 gJitFrameInvalidations;
+extern u64 gJitFrameFlushes;
 
 inline bool IsEnabled() noexcept
 {
@@ -110,16 +117,53 @@ u64 GetTicks() noexcept;
 u64 TicksToNs(u64 ticks) noexcept;
 float TicksToUs(u64 ticks) noexcept;
 
-// Lock-free metric and core-busy accumulators.
-void AddMetricTicks(Metric metric, u64 ticks) noexcept;
+// Metric and core-busy accumulators.
+// Single-threaded emu metrics use plain non-atomic accumulation;
+// cross-core metrics (GpuPresent, Gpu3DRaster) and CoreBusyTicks remain atomic.
+inline void AddMetricTicks(Metric metric, u64 ticks) noexcept
+{
+    const size_t idx = static_cast<size_t>(metric);
+    if (idx >= MetricCount)
+        return;
+
+    if (metric == Metric::GpuPresent || metric == Metric::Gpu3DRaster)
+        gCrossCoreMetricTicks[idx].fetch_add(ticks, std::memory_order_relaxed);
+    else
+        gEmuMetricTicks[idx] += ticks;
+}
+
 void AddCoreBusyTicks(u32 coreIndex, u64 ticks) noexcept;
 
-// Lock-free JIT counters.
-void RecordJitBlockExec(u64 count = 1) noexcept;
-void RecordJitCacheHit(u64 count = 1) noexcept;
-void RecordJitCacheMiss(u64 count = 1) noexcept;
-void RecordJitInvalidation(u64 count = 1) noexcept;
-void RecordJitFlush(u64 count = 1) noexcept;
+// Plain non-atomic JIT counters (emu-thread only, flushed once per frame in EndFrame).
+inline void RecordJitBlockExec(u64 count = 1) noexcept
+{
+    if (IsEnabled())
+        gJitFrameBlockExecs += count;
+}
+
+inline void RecordJitCacheHit(u64 count = 1) noexcept
+{
+    if (IsEnabled())
+        gJitFrameCacheHits += count;
+}
+
+inline void RecordJitCacheMiss(u64 count = 1) noexcept
+{
+    if (IsEnabled())
+        gJitFrameCacheMisses += count;
+}
+
+inline void RecordJitInvalidation(u64 count = 1) noexcept
+{
+    if (IsEnabled())
+        gJitFrameInvalidations += count;
+}
+
+inline void RecordJitFlush(u64 count = 1) noexcept
+{
+    if (IsEnabled())
+        gJitFrameFlushes += count;
+}
 
 // RAII scoped timers.
 class ScopedTimer

@@ -34,6 +34,7 @@ int LimitFramerate;
 
 int ShowPerformanceMetrics;
 int PerfHudMode;
+int ThreadedEmu;
 
 ConfigEntry PlatformConfigFile[] =
 {
@@ -70,6 +71,7 @@ ConfigEntry PlatformConfigFile[] =
 
     {"ShowPerformanceMetrics",  0, &ShowPerformanceMetrics, 0, NULL, 0},
     {"PerfHudMode",             0, &PerfHudMode,            0, NULL, 0},
+    {"ThreadedEmu",             0, &ThreadedEmu,            1, NULL, 0},
 
     {"LimitFramerate",          0, &LimitFramerate,         1, NULL, 0},
 

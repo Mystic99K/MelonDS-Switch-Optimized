@@ -32,27 +32,28 @@ namespace PerfStats
 {
 
 std::atomic<bool> gEnabled{false};
+u64 gEmuMetricTicks[MetricCount] = {};
+std::atomic<u64> gCrossCoreMetricTicks[MetricCount];
+u64 gJitFrameBlockExecs = 0;
+u64 gJitFrameCacheHits = 0;
+u64 gJitFrameCacheMisses = 0;
+u64 gJitFrameInvalidations = 0;
+u64 gJitFrameFlushes = 0;
 
 namespace
 {
 
 constexpr size_t HistoryWindow = 60;
 
-// Lock-free per-frame accumulators (written from any thread, drained in EndFrame).
-std::atomic<u64> gMetricTicks[MetricCount];
+// Lock-free cross-core per-frame accumulators (written from Cores 0/1/2, drained in EndFrame).
 std::atomic<u64> gCoreBusyTicks[CoreCount];
-
-std::atomic<u64> gJitFrameBlockExecs{0};
-std::atomic<u64> gJitFrameCacheHits{0};
-std::atomic<u64> gJitFrameCacheMisses{0};
-std::atomic<u64> gJitFrameInvalidations{0};
-std::atomic<u64> gJitFrameFlushes{0};
 
 std::atomic<bool> gResetRequested{false};
 std::atomic<bool> gResetPeaksRequested{false};
 
 // Frame-thread owned state (accessed only in BeginFrame / EndFrame).
 u64 gFrameStartTicks = 0;
+u64 gLastEndFrameTicks = 0;
 bool gFrameActive = false;
 
 u64 gFrameCount = 0;
@@ -65,6 +66,9 @@ float gMetricPeakUs[MetricCount] = {};
 
 float gCoreHistoryUs[CoreCount][HistoryWindow] = {};
 float gCoreSumUs[CoreCount] = {};
+
+float gWallPeriodHistoryUs[HistoryWindow] = {};
+float gWallPeriodSumUs = 0.0f;
 
 u64 gJitTotalBlockExecs = 0;
 u64 gJitTotalCacheHits = 0;
@@ -91,6 +95,7 @@ void ClearFrameState() noexcept
     gFrameCount = 0;
     gHistoryIndex = 0;
     gHistoryCount = 0;
+    gLastEndFrameTicks = 0;
 
     std::memset(gMetricHistoryUs, 0, sizeof(gMetricHistoryUs));
     std::memset(gMetricSumUs, 0, sizeof(gMetricSumUs));
@@ -98,6 +103,9 @@ void ClearFrameState() noexcept
 
     std::memset(gCoreHistoryUs, 0, sizeof(gCoreHistoryUs));
     std::memset(gCoreSumUs, 0, sizeof(gCoreSumUs));
+
+    std::memset(gWallPeriodHistoryUs, 0, sizeof(gWallPeriodHistoryUs));
+    gWallPeriodSumUs = 0.0f;
 
     gJitTotalBlockExecs = 0;
     gJitTotalCacheHits = 0;
@@ -199,47 +207,10 @@ float TicksToUs(u64 ticks) noexcept
     return static_cast<float>(TicksToNs(ticks)) * 0.001f;
 }
 
-void AddMetricTicks(Metric metric, u64 ticks) noexcept
-{
-    const size_t idx = static_cast<size_t>(metric);
-    if (idx < MetricCount)
-        gMetricTicks[idx].fetch_add(ticks, std::memory_order_relaxed);
-}
-
 void AddCoreBusyTicks(u32 coreIndex, u64 ticks) noexcept
 {
     if (coreIndex < CoreCount)
         gCoreBusyTicks[coreIndex].fetch_add(ticks, std::memory_order_relaxed);
-}
-
-void RecordJitBlockExec(u64 count) noexcept
-{
-    if (IsEnabled())
-        gJitFrameBlockExecs.fetch_add(count, std::memory_order_relaxed);
-}
-
-void RecordJitCacheHit(u64 count) noexcept
-{
-    if (IsEnabled())
-        gJitFrameCacheHits.fetch_add(count, std::memory_order_relaxed);
-}
-
-void RecordJitCacheMiss(u64 count) noexcept
-{
-    if (IsEnabled())
-        gJitFrameCacheMisses.fetch_add(count, std::memory_order_relaxed);
-}
-
-void RecordJitInvalidation(u64 count) noexcept
-{
-    if (IsEnabled())
-        gJitFrameInvalidations.fetch_add(count, std::memory_order_relaxed);
-}
-
-void RecordJitFlush(u64 count) noexcept
-{
-    if (IsEnabled())
-        gJitFrameFlushes.fetch_add(count, std::memory_order_relaxed);
 }
 
 void BeginFrame() noexcept
@@ -260,14 +231,17 @@ void EndFrame() noexcept
     {
         ClearFrameState();
         for (size_t i = 0; i < MetricCount; ++i)
-            gMetricTicks[i].store(0, std::memory_order_relaxed);
+        {
+            gEmuMetricTicks[i] = 0;
+            gCrossCoreMetricTicks[i].store(0, std::memory_order_relaxed);
+        }
         for (u32 c = 0; c < CoreCount; ++c)
             gCoreBusyTicks[c].store(0, std::memory_order_relaxed);
-        gJitFrameBlockExecs.store(0, std::memory_order_relaxed);
-        gJitFrameCacheHits.store(0, std::memory_order_relaxed);
-        gJitFrameCacheMisses.store(0, std::memory_order_relaxed);
-        gJitFrameInvalidations.store(0, std::memory_order_relaxed);
-        gJitFrameFlushes.store(0, std::memory_order_relaxed);
+        gJitFrameBlockExecs = 0;
+        gJitFrameCacheHits = 0;
+        gJitFrameCacheMisses = 0;
+        gJitFrameInvalidations = 0;
+        gJitFrameFlushes = 0;
     }
 
     if (gResetPeaksRequested.exchange(false, std::memory_order_acq_rel))
@@ -282,12 +256,18 @@ void EndFrame() noexcept
     }
 
     const u64 endTicks = GetTicks();
-    u64 frameTotalTicks = gMetricTicks[static_cast<size_t>(Metric::FrameTotal)].exchange(0, std::memory_order_relaxed);
+    u64 frameTotalTicks = gEmuMetricTicks[static_cast<size_t>(Metric::FrameTotal)];
+    gEmuMetricTicks[static_cast<size_t>(Metric::FrameTotal)] = 0;
     if (frameTotalTicks == 0 && gFrameActive && endTicks >= gFrameStartTicks)
     {
         frameTotalTicks = endTicks - gFrameStartTicks;
     }
     gFrameActive = false;
+
+    const u64 wallPeriodTicks = (gLastEndFrameTicks != 0 && endTicks > gLastEndFrameTicks)
+        ? (endTicks - gLastEndFrameTicks)
+        : frameTotalTicks;
+    gLastEndFrameTicks = endTicks;
 
     ++gFrameCount;
 
@@ -303,9 +283,21 @@ void EndFrame() noexcept
 
     for (size_t i = 0; i < MetricCount; ++i)
     {
-        const u64 ticks = (i == static_cast<size_t>(Metric::FrameTotal))
-            ? frameTotalTicks
-            : gMetricTicks[i].exchange(0, std::memory_order_relaxed);
+        u64 ticks = 0;
+        const auto m = static_cast<Metric>(i);
+        if (m == Metric::FrameTotal)
+        {
+            ticks = frameTotalTicks;
+        }
+        else if (m == Metric::GpuPresent || m == Metric::Gpu3DRaster)
+        {
+            ticks = gCrossCoreMetricTicks[i].exchange(0, std::memory_order_relaxed);
+        }
+        else
+        {
+            ticks = gEmuMetricTicks[i];
+            gEmuMetricTicks[i] = 0;
+        }
 
         const float lastUs = TicksToUs(ticks);
 
@@ -328,6 +320,14 @@ void EndFrame() noexcept
     snap.InstantFps = (frameLastUs > 1.0f) ? (1000000.0f / frameLastUs) : 0.0f;
     snap.Fps = (frameAvgUs > 1.0f) ? (1000000.0f / frameAvgUs) : 0.0f;
 
+    const float wallPeriodUs = TicksToUs(wallPeriodTicks);
+    if (windowFull)
+        gWallPeriodSumUs -= gWallPeriodHistoryUs[slot];
+    gWallPeriodHistoryUs[slot] = wallPeriodUs;
+    gWallPeriodSumUs += wallPeriodUs;
+    const float wallPeriodAvgUs = gWallPeriodSumUs * invWindow;
+    const float coreDenomUs = std::max(wallPeriodAvgUs, frameAvgUs);
+
     for (u32 c = 0; c < CoreCount; ++c)
     {
         const u64 ticks = gCoreBusyTicks[c].exchange(0, std::memory_order_relaxed);
@@ -339,14 +339,14 @@ void EndFrame() noexcept
         gCoreSumUs[c] += busyUs;
 
         const float avgBusyUs = gCoreSumUs[c] * invWindow;
-        snap.CoreUtilPct[c] = (frameAvgUs > 1.0f) ? ClampPct((avgBusyUs / frameAvgUs) * 100.0f) : 0.0f;
+        snap.CoreUtilPct[c] = (coreDenomUs > 1.0f) ? ClampPct((avgBusyUs / coreDenomUs) * 100.0f) : 0.0f;
     }
 
-    const u64 fExecs = gJitFrameBlockExecs.exchange(0, std::memory_order_relaxed);
-    const u64 fHits = gJitFrameCacheHits.exchange(0, std::memory_order_relaxed);
-    const u64 fMisses = gJitFrameCacheMisses.exchange(0, std::memory_order_relaxed);
-    const u64 fInval = gJitFrameInvalidations.exchange(0, std::memory_order_relaxed);
-    const u64 fFlush = gJitFrameFlushes.exchange(0, std::memory_order_relaxed);
+    const u64 fExecs = gJitFrameBlockExecs;     gJitFrameBlockExecs = 0;
+    const u64 fHits = gJitFrameCacheHits;       gJitFrameCacheHits = 0;
+    const u64 fMisses = gJitFrameCacheMisses;   gJitFrameCacheMisses = 0;
+    const u64 fInval = gJitFrameInvalidations;  gJitFrameInvalidations = 0;
+    const u64 fFlush = gJitFrameFlushes;        gJitFrameFlushes = 0;
 
     gJitTotalBlockExecs += fExecs;
     gJitTotalCacheHits += fHits;
