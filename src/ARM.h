@@ -152,6 +152,9 @@ public:
 #ifdef JIT_ENABLED
     u32 FastBlockLookupStart, FastBlockLookupSize;
     u64* FastBlockLookup;
+    u64* TimestampPtr;
+    u64* TargetPtr;
+    u8* JitRXBase;
 #endif
 
     static u32 ConditionTable[16];

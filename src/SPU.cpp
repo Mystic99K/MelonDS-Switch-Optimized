@@ -110,7 +110,7 @@ static void AsyncSPUThreadFunc(void*)
 
         if (done != req)
         {
-            PerfStats::ScopedCoreTimer coreTimer(2);
+            PerfStats::ScopedCoreTimer coreTimer(0);
             PerfStats::ScopedTimer spuTimer(PerfStats::Metric::SpuAudio);
 
             do
@@ -194,7 +194,7 @@ bool Init()
         AsyncMixDone.store(0, std::memory_order_relaxed);
         AsyncSPUWaiting.store(false, std::memory_order_relaxed);
         AsyncSPURunning.store(true, std::memory_order_release);
-        if (R_SUCCEEDED(threadCreate(&AsyncSPUThread, AsyncSPUThreadFunc, nullptr, nullptr, 0x10000, 0x28, 2)))
+        if (R_SUCCEEDED(threadCreate(&AsyncSPUThread, AsyncSPUThreadFunc, nullptr, nullptr, 0x10000, 0x24, 0)))
         {
             threadStart(&AsyncSPUThread);
             AsyncSPUCreated = true;

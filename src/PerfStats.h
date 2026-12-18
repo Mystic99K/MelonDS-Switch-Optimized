@@ -103,6 +103,7 @@ struct Snapshot
 
 // Internal state exposed for zero-overhead inline hot-path updates.
 extern std::atomic<bool> gEnabled;
+extern std::atomic<bool> gSampleThisFrame;
 extern u64 gEmuMetricTicks[MetricCount];
 extern std::atomic<u64> gCrossCoreMetricTicks[MetricCount];
 extern u64 gJitFrameBlockExecs;
@@ -114,6 +115,11 @@ extern u64 gJitFrameFlushes;
 inline bool IsEnabled() noexcept
 {
     return gEnabled.load(std::memory_order_relaxed);
+}
+
+inline bool IsSamplingFrame() noexcept
+{
+    return gSampleThisFrame.load(std::memory_order_relaxed);
 }
 
 void SetEnabled(bool enabled) noexcept;
@@ -177,14 +183,14 @@ inline void RecordJitFlush(u64 count = 1) noexcept
 #define PERFSTATS_UNLIKELY(x) (x)
 #endif
 
-// RAII scoped timers (zero CNTVCT_EL0 reads when PerfStats is disabled).
+// RAII scoped timers (zero CNTVCT_EL0 reads when PerfStats is disabled or on non-sampled frames).
 class ScopedTimer
 {
 public:
     explicit ScopedTimer(Metric metric) noexcept
         : mMetric(metric), mActive(false), mStartTicks(0)
     {
-        if (PERFSTATS_UNLIKELY(IsEnabled()))
+        if (PERFSTATS_UNLIKELY(IsSamplingFrame()))
         {
             mActive = true;
             mStartTicks = GetTicks();
@@ -212,7 +218,7 @@ public:
     explicit ScopedCoreTimer(u32 coreIndex) noexcept
         : mCoreIndex(coreIndex), mActive(false), mStartTicks(0)
     {
-        if (PERFSTATS_UNLIKELY(IsEnabled() && coreIndex < CoreCount))
+        if (PERFSTATS_UNLIKELY(IsSamplingFrame() && coreIndex < CoreCount))
         {
             mActive = true;
             mStartTicks = GetTicks();

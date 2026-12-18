@@ -314,6 +314,8 @@ void Init()
 {
     JITCompiler = new Compiler();
     JitRXBase = (u8*)JITCompiler->AddEntryOffset(0);
+    if (NDS::ARM9) NDS::ARM9->JitRXBase = JitRXBase;
+    if (NDS::ARM7) NDS::ARM7->JitRXBase = JitRXBase;
 
     ARMJIT_Memory::Init();
 }

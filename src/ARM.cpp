@@ -38,6 +38,9 @@ static_assert(offsetof(ARM, CPSR) == ARM_CPSR_offset, "");
 static_assert(offsetof(ARM, FastBlockLookupStart) == ARM_FastBlockLookupStart_offset, "");
 static_assert(offsetof(ARM, FastBlockLookupSize) == ARM_FastBlockLookupSize_offset, "");
 static_assert(offsetof(ARM, FastBlockLookup) == ARM_FastBlockLookup_offset, "");
+static_assert(offsetof(ARM, TimestampPtr) == ARM_TimestampPtr_offset, "");
+static_assert(offsetof(ARM, TargetPtr) == ARM_TargetPtr_offset, "");
+static_assert(offsetof(ARM, JitRXBase) == ARM_JitRXBase_offset, "");
 #endif
 
 // instruction timing notes
@@ -79,6 +82,11 @@ ARM::ARM(u32 num)
 {
     // well uh
     Num = num;
+#ifdef JIT_ENABLED
+    TimestampPtr = (num == 0) ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp;
+    TargetPtr = (num == 0) ? &NDS::ARM9Target : &NDS::ARM7Target;
+    JitRXBase = ARMJIT::JitRXBase;
+#endif
 }
 
 ARM::~ARM()

@@ -24,3 +24,6 @@
 #define ARM_FastBlockLookupStart_offset 0xd8
 #define ARM_FastBlockLookupSize_offset 0xdc
 #define ARM_FastBlockLookup_offset 0xe0
+#define ARM_TimestampPtr_offset 0xe8
+#define ARM_TargetPtr_offset 0xf0
+#define ARM_JitRXBase_offset 0xf8

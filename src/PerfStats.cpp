@@ -32,6 +32,7 @@ namespace PerfStats
 {
 
 std::atomic<bool> gEnabled{false};
+std::atomic<bool> gSampleThisFrame{false};
 u64 gEmuMetricTicks[MetricCount] = {};
 std::atomic<u64> gCrossCoreMetricTicks[MetricCount];
 u64 gJitFrameBlockExecs = 0;
@@ -44,6 +45,7 @@ namespace
 {
 
 constexpr size_t HistoryWindow = 60;
+constexpr size_t SampleWindow = 15; // 15 sampled frames = 60 wall frames at 1-in-4 sampling
 
 // Lock-free cross-core per-frame accumulators (written from Cores 0/1/2, drained in EndFrame).
 std::atomic<u64> gCoreBusyTicks[CoreCount];
@@ -60,15 +62,23 @@ u64 gFrameCount = 0;
 size_t gHistoryIndex = 0;
 size_t gHistoryCount = 0;
 
-float gMetricHistoryUs[MetricCount][HistoryWindow] = {};
+size_t gSampleIndex = 0;
+size_t gSampleCount = 0;
+
+float gFrameTotalHistoryUs[HistoryWindow] = {};
+float gFrameTotalSumUs = 0.0f;
+
+float gMetricHistoryUs[MetricCount][SampleWindow] = {};
 float gMetricSumUs[MetricCount] = {};
 float gMetricPeakUs[MetricCount] = {};
 
-float gCoreHistoryUs[CoreCount][HistoryWindow] = {};
+float gCoreHistoryUs[CoreCount][SampleWindow] = {};
 float gCoreSumUs[CoreCount] = {};
 
 float gWallPeriodHistoryUs[HistoryWindow] = {};
 float gWallPeriodSumUs = 0.0f;
+
+Snapshot gWorkingSnapshot = {};
 
 u64 gJitTotalBlockExecs = 0;
 u64 gJitTotalCacheHits = 0;
@@ -95,7 +105,12 @@ void ClearFrameState() noexcept
     gFrameCount = 0;
     gHistoryIndex = 0;
     gHistoryCount = 0;
+    gSampleIndex = 0;
+    gSampleCount = 0;
     gLastEndFrameTicks = 0;
+
+    std::memset(gFrameTotalHistoryUs, 0, sizeof(gFrameTotalHistoryUs));
+    gFrameTotalSumUs = 0.0f;
 
     std::memset(gMetricHistoryUs, 0, sizeof(gMetricHistoryUs));
     std::memset(gMetricSumUs, 0, sizeof(gMetricSumUs));
@@ -106,6 +121,7 @@ void ClearFrameState() noexcept
 
     std::memset(gWallPeriodHistoryUs, 0, sizeof(gWallPeriodHistoryUs));
     gWallPeriodSumUs = 0.0f;
+    gWorkingSnapshot = {};
 
     gJitTotalBlockExecs = 0;
     gJitTotalCacheHits = 0;
@@ -186,6 +202,8 @@ void ClassifyBottleneck(const Snapshot& snap, Bottleneck& outBottleneck, float& 
 void SetEnabled(bool enabled) noexcept
 {
     gEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled)
+        gSampleThisFrame.store(false, std::memory_order_relaxed);
 }
 
 u64 GetTicks() noexcept
@@ -222,10 +240,12 @@ void BeginFrame() noexcept
 {
     if (!IsEnabled())
     {
+        gSampleThisFrame.store(false, std::memory_order_relaxed);
         gFrameActive = false;
         return;
     }
 
+    gSampleThisFrame.store((gFrameCount & 3u) == 0u, std::memory_order_relaxed);
     gFrameStartTicks = GetTicks();
     gFrameActive = true;
 }
@@ -274,6 +294,8 @@ void EndFrame() noexcept
         : frameTotalTicks;
     gLastEndFrameTicks = endTicks;
 
+    const bool sampled = gSampleThisFrame.load(std::memory_order_relaxed);
+
     ++gFrameCount;
 
     const size_t slot = gHistoryIndex;
@@ -283,84 +305,26 @@ void EndFrame() noexcept
     gHistoryIndex = (gHistoryIndex + 1) % HistoryWindow;
     const float invWindow = 1.0f / static_cast<float>(gHistoryCount);
 
-    Snapshot snap = {};
+    Snapshot& snap = gWorkingSnapshot;
     snap.FrameCount = gFrameCount;
 
-    for (size_t i = 0; i < MetricCount; ++i)
-    {
-        const auto m = static_cast<Metric>(i);
-        if (m == Metric::OtherC1)
-            continue;
+    // Always update FrameTotal, FPS, and wall-clock period every frame.
+    const size_t ftIdx = static_cast<size_t>(Metric::FrameTotal);
+    const float frameLastUs = TicksToUs(frameTotalTicks);
+    if (windowFull)
+        gFrameTotalSumUs -= gFrameTotalHistoryUs[slot];
+    gFrameTotalHistoryUs[slot] = frameLastUs;
+    gFrameTotalSumUs += frameLastUs;
+    if (gFrameTotalSumUs < 0.0f)
+        gFrameTotalSumUs = 0.0f;
+    if (frameLastUs > gMetricPeakUs[ftIdx])
+        gMetricPeakUs[ftIdx] = frameLastUs;
 
-        u64 ticks = 0;
-        if (m == Metric::FrameTotal)
-        {
-            ticks = frameTotalTicks;
-        }
-        else if (m == Metric::GpuPresent || m == Metric::Gpu3DRaster)
-        {
-            ticks = gCrossCoreMetricTicks[i].exchange(0, std::memory_order_relaxed);
-        }
-        else
-        {
-            ticks = gEmuMetricTicks[i];
-            gEmuMetricTicks[i] = 0;
-        }
+    snap.Metrics[ftIdx].LastUs = frameLastUs;
+    snap.Metrics[ftIdx].AvgUs = gFrameTotalSumUs * invWindow;
+    snap.Metrics[ftIdx].PeakUs = gMetricPeakUs[ftIdx];
 
-        const float lastUs = TicksToUs(ticks);
-
-        if (windowFull)
-            gMetricSumUs[i] -= gMetricHistoryUs[i][slot];
-        gMetricHistoryUs[i][slot] = lastUs;
-        gMetricSumUs[i] += lastUs;
-        if (gMetricSumUs[i] < 0.0f)
-            gMetricSumUs[i] = 0.0f;
-
-        if (lastUs > gMetricPeakUs[i])
-            gMetricPeakUs[i] = lastUs;
-
-        snap.Metrics[i].LastUs = lastUs;
-        snap.Metrics[i].AvgUs = gMetricSumUs[i] * invWindow;
-        snap.Metrics[i].PeakUs = gMetricPeakUs[i];
-    }
-
-    // Compute OtherC1 = unaccounted Core 1 time so 100% of FrameTotal is visible.
-    {
-        const size_t idx = static_cast<size_t>(Metric::OtherC1);
-        gEmuMetricTicks[idx] = 0;
-
-        const float accountedUs =
-            snap.Metrics[static_cast<size_t>(Metric::Arm9Cpu)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::Arm7Cpu)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::JitCompile)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::SystemEvents)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::Gpu2DScanline)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::DmaTimers)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::Gpu3DPush)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::Gpu3DWait)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::GpuDekoSubmit)].LastUs +
-            snap.Metrics[static_cast<size_t>(Metric::SpuWait)].LastUs;
-
-        const float otherUs = std::max(0.0f, snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].LastUs - accountedUs);
-
-        if (windowFull)
-            gMetricSumUs[idx] -= gMetricHistoryUs[idx][slot];
-        gMetricHistoryUs[idx][slot] = otherUs;
-        gMetricSumUs[idx] += otherUs;
-        if (gMetricSumUs[idx] < 0.0f)
-            gMetricSumUs[idx] = 0.0f;
-
-        if (otherUs > gMetricPeakUs[idx])
-            gMetricPeakUs[idx] = otherUs;
-
-        snap.Metrics[idx].LastUs = otherUs;
-        snap.Metrics[idx].AvgUs = gMetricSumUs[idx] * invWindow;
-        snap.Metrics[idx].PeakUs = gMetricPeakUs[idx];
-    }
-
-    const float frameLastUs = snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].LastUs;
-    const float frameAvgUs = snap.Metrics[static_cast<size_t>(Metric::FrameTotal)].AvgUs;
-
+    const float frameAvgUs = snap.Metrics[ftIdx].AvgUs;
     snap.InstantFps = (frameLastUs > 1.0f) ? (1000000.0f / frameLastUs) : 0.0f;
     snap.Fps = (frameAvgUs > 1.0f) ? (1000000.0f / frameAvgUs) : 0.0f;
 
@@ -372,18 +336,106 @@ void EndFrame() noexcept
     const float wallPeriodAvgUs = gWallPeriodSumUs * invWindow;
     const float coreDenomUs = std::max(wallPeriodAvgUs, frameAvgUs);
 
-    for (u32 c = 0; c < CoreCount; ++c)
+    if (sampled)
     {
-        const u64 ticks = gCoreBusyTicks[c].exchange(0, std::memory_order_relaxed);
-        const float busyUs = TicksToUs(ticks);
+        const size_t sSlot = gSampleIndex;
+        const bool sFull = (gSampleCount == SampleWindow);
+        if (!sFull)
+            ++gSampleCount;
+        gSampleIndex = (gSampleIndex + 1) % SampleWindow;
+        const float invSample = 1.0f / static_cast<float>(gSampleCount);
 
-        if (windowFull)
-            gCoreSumUs[c] -= gCoreHistoryUs[c][slot];
-        gCoreHistoryUs[c][slot] = busyUs;
-        gCoreSumUs[c] += busyUs;
+        for (size_t i = 0; i < MetricCount; ++i)
+        {
+            const auto m = static_cast<Metric>(i);
+            if (m == Metric::FrameTotal || m == Metric::OtherC1)
+                continue;
 
-        const float avgBusyUs = gCoreSumUs[c] * invWindow;
-        snap.CoreUtilPct[c] = (coreDenomUs > 1.0f) ? ClampPct((avgBusyUs / coreDenomUs) * 100.0f) : 0.0f;
+            u64 ticks = 0;
+            if (m == Metric::GpuPresent || m == Metric::Gpu3DRaster)
+            {
+                ticks = gCrossCoreMetricTicks[i].exchange(0, std::memory_order_relaxed);
+            }
+            else
+            {
+                ticks = gEmuMetricTicks[i];
+                gEmuMetricTicks[i] = 0;
+            }
+
+            const float lastUs = TicksToUs(ticks);
+
+            if (sFull)
+                gMetricSumUs[i] -= gMetricHistoryUs[i][sSlot];
+            gMetricHistoryUs[i][sSlot] = lastUs;
+            gMetricSumUs[i] += lastUs;
+            if (gMetricSumUs[i] < 0.0f)
+                gMetricSumUs[i] = 0.0f;
+
+            if (lastUs > gMetricPeakUs[i])
+                gMetricPeakUs[i] = lastUs;
+
+            snap.Metrics[i].LastUs = lastUs;
+            snap.Metrics[i].AvgUs = gMetricSumUs[i] * invSample;
+            snap.Metrics[i].PeakUs = gMetricPeakUs[i];
+        }
+
+        // Compute OtherC1 = unaccounted Core 1 time so 100% of FrameTotal is visible.
+        {
+            const size_t idx = static_cast<size_t>(Metric::OtherC1);
+            gEmuMetricTicks[idx] = 0;
+
+            const float accountedUs =
+                snap.Metrics[static_cast<size_t>(Metric::Arm9Cpu)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::Arm7Cpu)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::JitCompile)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::SystemEvents)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::Gpu2DScanline)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::DmaTimers)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::Gpu3DPush)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::Gpu3DWait)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::GpuDekoSubmit)].LastUs +
+                snap.Metrics[static_cast<size_t>(Metric::SpuWait)].LastUs;
+
+            const float otherUs = std::max(0.0f, frameLastUs - accountedUs);
+
+            if (sFull)
+                gMetricSumUs[idx] -= gMetricHistoryUs[idx][sSlot];
+            gMetricHistoryUs[idx][sSlot] = otherUs;
+            gMetricSumUs[idx] += otherUs;
+            if (gMetricSumUs[idx] < 0.0f)
+                gMetricSumUs[idx] = 0.0f;
+
+            if (otherUs > gMetricPeakUs[idx])
+                gMetricPeakUs[idx] = otherUs;
+
+            snap.Metrics[idx].LastUs = otherUs;
+            snap.Metrics[idx].AvgUs = gMetricSumUs[idx] * invSample;
+            snap.Metrics[idx].PeakUs = gMetricPeakUs[idx];
+        }
+
+        for (u32 c = 0; c < CoreCount; ++c)
+        {
+            const u64 ticks = gCoreBusyTicks[c].exchange(0, std::memory_order_relaxed);
+            const float busyUs = TicksToUs(ticks);
+
+            if (sFull)
+                gCoreSumUs[c] -= gCoreHistoryUs[c][sSlot];
+            gCoreHistoryUs[c][sSlot] = busyUs;
+            gCoreSumUs[c] += busyUs;
+
+            const float avgBusyUs = gCoreSumUs[c] * invSample;
+            snap.CoreUtilPct[c] = (coreDenomUs > 1.0f) ? ClampPct((avgBusyUs / coreDenomUs) * 100.0f) : 0.0f;
+        }
+
+        ClassifyBottleneck(snap, snap.ActiveBottleneck, snap.BottleneckPct);
+    }
+    else
+    {
+        // Drain any stray cross-core ticks from non-sampled frames without skewing averages.
+        gCrossCoreMetricTicks[static_cast<size_t>(Metric::GpuPresent)].store(0, std::memory_order_relaxed);
+        gCrossCoreMetricTicks[static_cast<size_t>(Metric::Gpu3DRaster)].store(0, std::memory_order_relaxed);
+        for (u32 c = 0; c < CoreCount; ++c)
+            gCoreBusyTicks[c].store(0, std::memory_order_relaxed);
     }
 
     const u64 fExecs = gJitFrameBlockExecs;     gJitFrameBlockExecs = 0;
@@ -415,7 +467,6 @@ void EndFrame() noexcept
         ? ClampPct((static_cast<float>(gJitTotalCacheHits) / static_cast<float>(totalLookups)) * 100.0f)
         : 0.0f;
 
-    ClassifyBottleneck(snap, snap.ActiveBottleneck, snap.BottleneckPct);
     PublishSnapshot(snap);
 }
 

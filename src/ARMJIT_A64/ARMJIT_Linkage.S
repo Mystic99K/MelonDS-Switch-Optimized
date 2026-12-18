@@ -77,9 +77,11 @@ _ARM_FastIndirectJump:
 .global ARM_FastIndirectJump
 ARM_FastIndirectJump:
 #endif
-    // Fast indirect branch trampoline (x1=timestampPtr, x2=targetPtr, x3=jitRXBase)
+    // Fast indirect branch trampoline: loads TimestampPtr/TargetPtr/JitRXBase from RCPU.
     // No callee-saved push/pop; falls back to ARM_Ret on slice end, StopExecution,
     // region change, or cache miss.
+    ldp x1, x2, [RCPU, #ARM_TimestampPtr_offset]
+    ldr x3, [RCPU, #ARM_JitRXBase_offset]
     ldr x4, [x1]
     ldr w5, [RCPU, #ARM_StopExecution_offset]
     ldr x6, [x2]

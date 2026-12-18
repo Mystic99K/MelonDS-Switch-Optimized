@@ -879,9 +879,6 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     }
     else
     {
-        MOVP2R(X1, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
-        MOVP2R(X2, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
-        MOVP2R(X3, GetRXBase());
         QuickTailCall(X0, ARM_FastIndirectJump);
     }
 
@@ -892,8 +889,7 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
 void Compiler::EmitDirectLinkExit(u32 targetBlockAddr, bool targetThumb)
 {
-    MOVP2R(X0, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
-    MOVP2R(X1, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
+    LDP(INDEX_SIGNED, X0, X1, RCPU, offsetof(ARM, TimestampPtr));
     LDR(INDEX_UNSIGNED, X2, X0, 0);
     SXTW(X3, RCycles);
     ADD(X2, X2, X3);

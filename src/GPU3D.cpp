@@ -2470,6 +2470,7 @@ void Run()
         if (CycleCount <= 0)
         {
             u32 tail = AsyncTail.load(std::memory_order_relaxed);
+            u32 cachedHead = AsyncHead.load(std::memory_order_acquire);
             bool pushed = false;
 
             while (CycleCount <= 0 && !CmdPIPE.IsEmpty())
@@ -2488,6 +2489,7 @@ void Run()
                         pushed = false;
                     }
                     SyncAsyncGeom();
+                    cachedHead = AsyncHead.load(std::memory_order_acquire);
                     ExecuteCommandEntry(entry);
                     continue;
                 }
@@ -2495,15 +2497,18 @@ void Run()
                 if (entry.Command == 0x11 || entry.Command == 0x12)
                     NumPushPopCommands--;
 
-                while ((tail - AsyncHead.load(std::memory_order_acquire)) >= kAsyncRingSize)
+                if (__builtin_expect((tail - cachedHead) >= kAsyncRingSize, 0))
                 {
-                    if (AsyncWaiting.load(std::memory_order_acquire))
+                    while ((tail - (cachedHead = AsyncHead.load(std::memory_order_acquire))) >= kAsyncRingSize)
                     {
-                        mutexLock(&AsyncMutex);
-                        condvarWakeOne(&AsyncCond);
-                        mutexUnlock(&AsyncMutex);
+                        if (AsyncWaiting.load(std::memory_order_acquire))
+                        {
+                            mutexLock(&AsyncMutex);
+                            condvarWakeOne(&AsyncCond);
+                            mutexUnlock(&AsyncMutex);
+                        }
+                        asm volatile("yield" ::: "memory");
                     }
-                    asm volatile("yield" ::: "memory");
                 }
 
                 AsyncRing[tail & kAsyncRingMask] = entry;
