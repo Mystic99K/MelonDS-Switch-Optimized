@@ -99,6 +99,12 @@ struct DirectLinkSite
     u8* RXPtr;
 };
 
+struct OutgoingLinkTarget
+{
+    u32 BlockAddr;
+    bool Thumb;
+};
+
 class Compiler : public Arm64Gen::ARM64XEmitter
 {
 public:
@@ -249,6 +255,7 @@ public:
     }
     void LinkIncomingBlocks(u32 num, bool thumb, u32 blockAddr, JitBlockEntry entry);
     void UnlinkIncomingBlocks(u32 num, u32 blockAddr);
+    void EmitDirectLinkExit(u32 targetBlockAddr, bool targetThumb);
 
     void SwapCodeRegion()
     {
@@ -276,10 +283,14 @@ public:
 
     std::unordered_map<ptrdiff_t, LoadStorePatch> LoadStorePatches; 
     std::unordered_map<u64, std::vector<DirectLinkSite>> DirectLinks;
+    std::vector<OutgoingLinkTarget> OutgoingLinkTargets;
 
     bool HasDirectLink = false;
     u32 DirectLinkTargetAddr = 0;
     bool DirectLinkTargetThumb = false;
+    bool HasCondTakenDirectLink = false;
+    u32 CondTakenTargetAddr = 0;
+    bool CondTakenTargetThumb = false;
 
     RegisterCache<Compiler, Arm64Gen::ARM64Reg> RegCache;
 

@@ -70,6 +70,10 @@ bool UsePCV = false;
 bool Available = false;
 bool ClkrstInit = false;
 ClkrstSession Session;
+bool EmcAvailable = false;
+ClkrstSession EmcSession;
+bool GpuAvailable = false;
+ClkrstSession GpuSession;
 
 void ApplyOverclock(int setting)
 {
@@ -81,9 +85,19 @@ void ApplyOverclock(int setting)
         setting = 0;
     printf("applying overclock %d\n", clockSpeeds[setting]);
     if (UsePCV)
+    {
         pcvSetClockRate(PcvModule_CpuBus, clockSpeeds[setting]);
+    }
     else
+    {
         clkrstSetClockRate(&Session, clockSpeeds[setting]);
+        bool boosted = (setting >= 1 && setting <= 3);
+        bool docked = (appletGetOperationMode() == AppletOperationMode_Console);
+        if (EmcAvailable)
+            clkrstSetClockRate(&EmcSession, boosted ? 1600000000 : 1331200000);
+        if (GpuAvailable)
+            clkrstSetClockRate(&GpuSession, docked ? 768000000 : (boosted ? 460800000 : 307200000));
+    }
 }
 
 void OnAppletHook(AppletHookType hook)
@@ -109,7 +123,11 @@ void Init()
     {
         ClkrstInit = R_SUCCEEDED(clkrstInitialize());
         if (ClkrstInit)
+        {
             Available = R_SUCCEEDED(clkrstOpenSession(&Session, PcvModuleId_CpuBus, 0));
+            EmcAvailable = R_SUCCEEDED(clkrstOpenSession(&EmcSession, PcvModuleId_EMC, 0));
+            GpuAvailable = R_SUCCEEDED(clkrstOpenSession(&GpuSession, PcvModuleId_GPU, 0));
+        }
     }
 }
 
@@ -124,12 +142,18 @@ void DeInit()
     }
     else
     {
+        if (GpuAvailable)
+            clkrstCloseSession(&GpuSession);
+        if (EmcAvailable)
+            clkrstCloseSession(&EmcSession);
         if (Available)
             clkrstCloseSession(&Session);
         if (ClkrstInit)
             clkrstExit();
     }
     Available = false;
+    EmcAvailable = false;
+    GpuAvailable = false;
     ClkrstInit = false;
 }
 
@@ -437,7 +461,7 @@ void Init()
     condvarInit(&EmuPausedCond);
     mutexInit(&InputStateMutex);
 
-    threadCreate(&EmuThread, EmuThreadFunc, nullptr, nullptr, 1024*1024*2, 0x2B, 1);
+    threadCreate(&EmuThread, EmuThreadFunc, nullptr, nullptr, 1024*1024*2, 0x24, 1);
     threadStart(&EmuThread);
 
     threadCreate(&AudioThread, AudioOutput, nullptr, nullptr, 1024*32, 0x20, 0);

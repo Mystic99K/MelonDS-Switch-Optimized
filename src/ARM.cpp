@@ -661,6 +661,7 @@ void ARMv5::ExecuteJIT()
             offset = instrAddr - FastBlockLookupStart;
         }
 
+        __builtin_prefetch(&FastBlockLookup[offset >> 1], 0, 3);
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(0, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
             ARM_Dispatch(this, block);
@@ -815,6 +816,7 @@ void ARMv4::ExecuteJIT()
             offset = instrAddr - FastBlockLookupStart;
         }
 
+        __builtin_prefetch(&FastBlockLookup[offset >> 1], 0, 3);
         ARMJIT::JitBlockEntry block = ARMJIT::LookUpBlock(1, FastBlockLookup, offset, instrAddr);
         if (__builtin_expect(block != nullptr, 1))
             ARM_Dispatch(this, block);

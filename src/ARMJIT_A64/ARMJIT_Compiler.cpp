@@ -692,7 +692,23 @@ void Compiler::Comp_BranchSpecialBehaviour(bool taken)
 
         if (ConstantCycles)
             ADD(RCycles, RCycles, ConstantCycles);
-        QuickTailCall(X0, ARM_Ret);
+
+        if (taken && HasCondTakenDirectLink)
+        {
+            EmitDirectLinkExit(CondTakenTargetAddr, CondTakenTargetThumb);
+        }
+        else if (!taken && (CurInstr.BranchFlags & branch_FollowCondTaken))
+        {
+            u32 nextBlockAddr = R15 - (Thumb ? 2 : 4);
+            if ((nextBlockAddr >> 24) == CodeRegion)
+                EmitDirectLinkExit(nextBlockAddr, Thumb);
+            else
+                QuickTailCall(X0, ARM_Ret);
+        }
+        else
+        {
+            QuickTailCall(X0, ARM_Ret);
+        }
     }
 }
 
@@ -719,19 +735,24 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
     RegCache = RegisterCache<Compiler, ARM64Reg>(this, instrs, instrsCount, true);
     CPSRDirty = false;
     HasDirectLink = false;
+    HasCondTakenDirectLink = false;
+    OutgoingLinkTargets.clear();
 
     if (hasMemInstr)
         MOVP2R(RMemBase, Num == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);
 
+    CompileFunc lastComp = NULL;
     for (int i = 0; i < instrsCount; i++)
     {
         CurInstr = instrs[i];
         R15 = CurInstr.Addr + (Thumb ? 4 : 8);
         CodeRegion = R15 >> 24;
+        HasCondTakenDirectLink = false;
 
         CompileFunc comp = Thumb
             ? T_Comp[CurInstr.Info.Kind]
             : A_Comp[CurInstr.Info.Kind];
+        lastComp = comp;
 
         Exit = i == (instrsCount - 1) || (CurInstr.BranchFlags & branch_FollowCondNotTaken);
 
@@ -849,35 +870,54 @@ JitBlockEntry Compiler::CompileBlock(ARM* cpu, bool thumb, FetchedInstr instrs[]
 
     if (HasDirectLink)
     {
-        MOVP2R(X0, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
-        MOVP2R(X1, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
-        LDR(INDEX_UNSIGNED, X2, X0, 0);
-        SXTW(X3, RCycles);
-        ADD(X2, X2, X3);
-        STR(INDEX_UNSIGNED, X2, X0, 0);
-        MOV(RCycles, WZR);
-
-        LDR(INDEX_UNSIGNED, W3, RCPU, offsetof(ARM, StopExecution));
-        FixupBranch exitStop = CBNZ(W3);
-        LDR(INDEX_UNSIGNED, X3, X1, 0);
-        CMP(X2, X3);
-        FixupBranch exitTime = B(CC_HS);
-
-        DirectLinkSite site;
-        site.RWPtr = GetWriteableRWPtr();
-        site.RXPtr = (u8*)GetRXPtr();
-        Write32(0xD503201F); // NOP (falls through to ARM_Ret until linked)
-        DirectLinks[MakeLinkKey(Num, DirectLinkTargetThumb, DirectLinkTargetAddr)].push_back(site);
-
-        SetJumpTarget(exitStop);
-        SetJumpTarget(exitTime);
+        EmitDirectLinkExit(DirectLinkTargetAddr, DirectLinkTargetThumb);
     }
-
-    QuickTailCall(X0, ARM_Ret);
+    else if (lastComp != NULL
+        && !CurInstr.Info.Branches()
+        && !(CurInstr.Info.DstRegs & (1 << 15)))
+    {
+        u32 nextBlockAddr = R15 - (Thumb ? 2 : 4);
+        if ((nextBlockAddr >> 24) == CodeRegion)
+            EmitDirectLinkExit(nextBlockAddr, Thumb);
+        else
+            QuickTailCall(X0, ARM_Ret);
+    }
+    else
+    {
+        QuickTailCall(X0, ARM_Ret);
+    }
 
     FlushIcacheSection(blockStart, (u8*)GetRXPtr());
 
     return res;
+}
+
+void Compiler::EmitDirectLinkExit(u32 targetBlockAddr, bool targetThumb)
+{
+    MOVP2R(X0, Num == 0 ? &NDS::ARM9Timestamp : &NDS::ARM7Timestamp);
+    MOVP2R(X1, Num == 0 ? &NDS::ARM9Target : &NDS::ARM7Target);
+    LDR(INDEX_UNSIGNED, X2, X0, 0);
+    SXTW(X3, RCycles);
+    ADD(X2, X2, X3);
+    STR(INDEX_UNSIGNED, X2, X0, 0);
+    MOV(RCycles, WZR);
+
+    LDR(INDEX_UNSIGNED, W3, RCPU, offsetof(ARM, StopExecution));
+    FixupBranch exitStop = CBNZ(W3);
+    LDR(INDEX_UNSIGNED, X3, X1, 0);
+    CMP(X2, X3);
+    FixupBranch exitTime = B(CC_HS);
+
+    DirectLinkSite site;
+    site.RWPtr = GetWriteableRWPtr();
+    site.RXPtr = (u8*)GetRXPtr();
+    Write32(0xD503201F); // NOP (falls through to ARM_Ret until linked)
+    DirectLinks[MakeLinkKey(Num, targetThumb, targetBlockAddr)].push_back(site);
+    OutgoingLinkTargets.push_back({targetBlockAddr, targetThumb});
+
+    SetJumpTarget(exitStop);
+    SetJumpTarget(exitTime);
+    QuickTailCall(X0, ARM_Ret);
 }
 
 void Compiler::LinkIncomingBlocks(u32 num, bool thumb, u32 blockAddr, JitBlockEntry entry)

@@ -47,7 +47,7 @@ else()
 endif()
 
 set(cross_prefix aarch64-none-elf-)
-set(arch_flags "-mcpu=cortex-a57 -mtune=cortex-a57 -fno-math-errno -fno-semantic-interposition -ffunction-sections -mtp=soft -fPIE")
+set(arch_flags "-mcpu=cortex-a57 -mtune=cortex-a57 -fno-math-errno -fno-semantic-interposition -falign-functions=16 -falign-loops=16 -fomit-frame-pointer -ffunction-sections -mtp=soft -fPIE")
 set(inc_flags "-I${LIBNX}/include -I${DEVKITPRO}/portlibs/switch/include ${arch_flags}")
 set(link_flags "${gdb_link} -L${LIBNX}/lib -L${DEVKITPRO}/portlibs/switch/lib -specs=${LIBNX}/switch.specs ${arch_flags}")
 

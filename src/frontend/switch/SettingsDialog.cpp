@@ -324,6 +324,21 @@ void DoGui(BoxGui::Frame& parent)
             bool asyncGpu3D = Config::AsyncGPU3D;
             DoCheckbox(settingsFrame, settingsSkewer, "Async GPU3D geometry (Core 2)", asyncGpu3D);
             Config::AsyncGPU3D = asyncGpu3D;
+            {
+                const int sliceValues[] = { 64, 128, 256, 512 };
+                int sliceIdx = 2;
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Config::SyncSliceCycles <= sliceValues[i])
+                    {
+                        sliceIdx = i;
+                        break;
+                    }
+                }
+                if (Config::SyncSliceCycles > 512) sliceIdx = 3;
+                DoCombobox(settingsFrame, settingsSkewer, "CPU sync slice", "64 (Accurate)\0" "128\0" "256 (Fast)\0" "512 (Max)\0", sliceIdx);
+                Config::SyncSliceCycles = sliceValues[sliceIdx];
+            }
         }
         {
             bool jitEnable = Config::JIT_Enable;

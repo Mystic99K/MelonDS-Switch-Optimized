@@ -44,8 +44,10 @@ char DSiSDPath[1024];
 int RandomizeMAC;
 #ifdef __SWITCH__
 int AsyncGPU3D = 1;
+int SyncSliceCycles = 256;
 #else
 int AsyncGPU3D = 0;
+int SyncSliceCycles = 64;
 #endif
 
 #ifdef JIT_ENABLED
@@ -78,8 +80,10 @@ ConfigEntry ConfigFile[] =
     {"RandomizeMAC", 0, &RandomizeMAC, 0, NULL, 0},
 #ifdef __SWITCH__
     {"AsyncGPU3D", 0, &AsyncGPU3D, 1, NULL, 0},
+    {"SyncSliceCycles", 0, &SyncSliceCycles, 256, NULL, 0},
 #else
     {"AsyncGPU3D", 0, &AsyncGPU3D, 0, NULL, 0},
+    {"SyncSliceCycles", 0, &SyncSliceCycles, 64, NULL, 0},
 #endif
 
 #ifdef JIT_ENABLED

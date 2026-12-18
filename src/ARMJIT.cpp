@@ -963,14 +963,17 @@ void CompileBlock(ARM* cpu)
 #ifdef __aarch64__
     JitEnableWrite();
     JITCompiler->LinkIncomingBlocks(cpu->Num, thumb, blockAddr, block->EntryPoint);
-    if (!mayRestore && JITCompiler->HasDirectLink)
+    if (!mayRestore && !JITCompiler->OutgoingLinkTargets.empty())
     {
         auto& targetMap = cpu->Num == 0 ? JitBlocks9 : JitBlocks7;
-        auto targetIt = targetMap.find(JITCompiler->DirectLinkTargetAddr);
-        if (targetIt != targetMap.end())
+        for (const auto& outTarget : JITCompiler->OutgoingLinkTargets)
         {
-            JITCompiler->LinkIncomingBlocks(cpu->Num, JITCompiler->DirectLinkTargetThumb,
-                JITCompiler->DirectLinkTargetAddr, targetIt->second->EntryPoint);
+            auto targetIt = targetMap.find(outTarget.BlockAddr);
+            if (targetIt != targetMap.end())
+            {
+                JITCompiler->LinkIncomingBlocks(cpu->Num, outTarget.Thumb,
+                    outTarget.BlockAddr, targetIt->second->EntryPoint);
+            }
         }
     }
     JitEnableExecute();

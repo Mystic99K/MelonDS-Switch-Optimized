@@ -406,7 +406,7 @@ bool Init()
         AsyncTail.store(0, std::memory_order_relaxed);
         AsyncWaiting.store(false, std::memory_order_relaxed);
         AsyncRunning.store(true, std::memory_order_release);
-        if (R_SUCCEEDED(threadCreate(&AsyncThread, AsyncGeomThreadFunc, nullptr, nullptr, 0x20000, 0x2B, 2)))
+        if (R_SUCCEEDED(threadCreate(&AsyncThread, AsyncGeomThreadFunc, nullptr, nullptr, 0x20000, 0x24, 2)))
         {
             threadStart(&AsyncThread);
             AsyncThreadCreated = true;

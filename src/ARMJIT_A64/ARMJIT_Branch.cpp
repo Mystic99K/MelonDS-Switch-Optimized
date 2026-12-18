@@ -171,11 +171,20 @@ void Compiler::Comp_JumpTo(u32 addr, bool forceNonConstantCycles)
         bool isUnconditional = Thumb
             ? (CurInstr.Info.Kind == ARMInstrInfo::tk_B || CurInstr.Info.Kind == ARMInstrInfo::tk_BL_LONG)
             : (CurInstr.Cond() >= 0xE);
-        if (!setupRegion && isUnconditional)
+        if (!setupRegion)
         {
-            HasDirectLink = true;
-            DirectLinkTargetThumb = (origAddr & 0x1) != 0;
-            DirectLinkTargetAddr = addr;
+            if (isUnconditional)
+            {
+                HasDirectLink = true;
+                DirectLinkTargetThumb = (origAddr & 0x1) != 0;
+                DirectLinkTargetAddr = addr;
+            }
+            else if (CurInstr.BranchFlags & branch_FollowCondNotTaken)
+            {
+                HasCondTakenDirectLink = true;
+                CondTakenTargetThumb = (origAddr & 0x1) != 0;
+                CondTakenTargetAddr = addr;
+            }
         }
     }
     if ((Thumb || CurInstr.Cond() >= 0xE) && !forceNonConstantCycles)

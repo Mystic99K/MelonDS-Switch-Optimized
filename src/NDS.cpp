@@ -936,7 +936,11 @@ static inline void UpdateNextEventTimestamp()
 
 u64 NextTarget()
 {
-    u64 ret = SysTimestamp + kMaxIterationCycles;
+    s32 maxSlice = Config::SyncSliceCycles;
+    if (maxSlice < 32) maxSlice = 32;
+    else if (maxSlice > 1024) maxSlice = 1024;
+
+    u64 ret = SysTimestamp + maxSlice;
     if (NextEventTimestamp < ret)
         ret = NextEventTimestamp;
     return ret;

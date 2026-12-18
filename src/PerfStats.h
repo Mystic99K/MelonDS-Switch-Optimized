@@ -165,20 +165,29 @@ inline void RecordJitFlush(u64 count = 1) noexcept
         gJitFrameFlushes += count;
 }
 
-// RAII scoped timers.
+#if defined(__GNUC__) || defined(__clang__)
+#define PERFSTATS_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define PERFSTATS_UNLIKELY(x) (x)
+#endif
+
+// RAII scoped timers (zero CNTVCT_EL0 reads when PerfStats is disabled).
 class ScopedTimer
 {
 public:
     explicit ScopedTimer(Metric metric) noexcept
-        : mMetric(metric), mActive(IsEnabled()), mStartTicks(0)
+        : mMetric(metric), mActive(false), mStartTicks(0)
     {
-        if (mActive)
+        if (PERFSTATS_UNLIKELY(IsEnabled()))
+        {
+            mActive = true;
             mStartTicks = GetTicks();
+        }
     }
 
     ~ScopedTimer() noexcept
     {
-        if (mActive)
+        if (PERFSTATS_UNLIKELY(mActive))
             AddMetricTicks(mMetric, GetTicks() - mStartTicks);
     }
 
@@ -195,15 +204,18 @@ class ScopedCoreTimer
 {
 public:
     explicit ScopedCoreTimer(u32 coreIndex) noexcept
-        : mCoreIndex(coreIndex), mActive(IsEnabled() && coreIndex < CoreCount), mStartTicks(0)
+        : mCoreIndex(coreIndex), mActive(false), mStartTicks(0)
     {
-        if (mActive)
+        if (PERFSTATS_UNLIKELY(IsEnabled() && coreIndex < CoreCount))
+        {
+            mActive = true;
             mStartTicks = GetTicks();
+        }
     }
 
     ~ScopedCoreTimer() noexcept
     {
-        if (mActive)
+        if (PERFSTATS_UNLIKELY(mActive))
             AddCoreBusyTicks(mCoreIndex, GetTicks() - mStartTicks);
     }
 
