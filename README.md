@@ -1,135 +1,137 @@
-<p align="center"><img src="https://raw.githubusercontent.com/StapleButter/melonDS/master/icon/melon_128x128.png"></p>
-<h2 align="center"><b>melonDS</b></h2>
 <p align="center">
-<a href="http://melonds.kuribo64.net/" alt="melonDS website"><img src="https://img.shields.io/badge/website-melonds.kuribo64.net-%2331352e.svg"></a>
-<a href="http://melonds.kuribo64.net/downloads.php" alt="Release: 0.9.2"><img src="https://img.shields.io/badge/release-0.9.2-%235c913b.svg"></a>
-<a href="https://www.gnu.org/licenses/gpl-3.0" alt="License: GPLv3"><img src="https://img.shields.io/badge/License-GPL%20v3-%23ff554d.svg"></a>
-<a href="https://kiwiirc.com/client/irc.badnik.net/?nick=IRC-Source_?#melonds" alt="IRC channel: #melonds"><img src="https://img.shields.io/badge/IRC%20chat-%23melonds-%23dd2e44.svg"></a>
-<br>
-<a href="https://github.com/Arisotura/melonDS/actions?query=workflow%3A%22CMake+Build+%28Windows+x86-64%29%22+event%3Apush"><img src="https://img.shields.io/github/workflow/status/Arisotura/melonDS/CMake%20Build%20(Windows%20x86-64)?label=Windows%20x86-64&logo=GitHub"></img></a>
-<a href="https://github.com/Arisotura/melonDS/actions?query=workflow%3A%22CMake+Build+%28Ubuntu+x86-64%29%22+event%3Apush"><img src="https://img.shields.io/github/workflow/status/Arisotura/melonDS/CMake%20Build%20(Ubuntu%20x86-64)?label=Linux%20x86-64&logo=GitHub"></img></a>
-<a href="https://github.com/Arisotura/melonDS/actions?query=workflow%3A%22CMake+Build+%28Ubuntu+aarch64%29%22+event%3Apush"><img src="https://img.shields.io/github/workflow/status/Arisotura/melonDS/CMake%20Build%20(Ubuntu%20aarch64)?label=Linux%20ARM64&logo=GitHub"></img></a>
-<a href="https://dev.azure.com/melonDS/melonDS/_build?definitionId=1&repositoryFilter=1&branchFilter=2%2C2%2C2%2C2%2C2%2C2%2C2%2C2%2C2%2C2%2C2%2C2%2C2"><img src="https://img.shields.io/azure-devops/build/melonDS/7c9c08a1-669f-42a4-bef4-a6c74eadf723/1/master?label=macOS%20x86-64&logo=Azure%20Pipelines"></img></a>
-<a href="https://dev.azure.com/melonDS/melonDS/_build?definitionId=2&_a=summary&repositoryFilter=1&branchFilter=2%2C2%2C2%2C2%2C2"><img src="https://img.shields.io/azure-devops/build/melonDS/7c9c08a1-669f-42a4-bef4-a6c74eadf723/2/master?label=macOS%20ARM64&logo=Azure%20Pipelines"></img></a>
+  <img src="icon/melon_128x128.png" alt="MelonDS Switch Optimized" width="128" height="128">
 </p>
-DS emulator, sorta
 
-The goal is to do things right and fast, akin to blargSNES (but hopefully better). But also to, you know, have a fun challenge :)
-<hr>
+<h1 align="center">MelonDS Switch Optimized</h1>
 
-## How to use
+<p align="center">
+  <strong>High-performance Nintendo DS / DSi emulator for Nintendo Switch (HOS 19/20/21+)</strong><br>
+  AArch64 JIT Direct Block Linking &bull; 3-Core Async Pipeline &bull; Hardware <code>deko3d</code> GPU &bull; Touch UI &bull; Dark Mode
+</p>
 
-melonDS requires BIOS/firmware copies from a DS. Files required:
- * bios7.bin, 16KB: ARM7 BIOS
- * bios9.bin, 4KB: ARM9 BIOS
- * firmware.bin, 128/256/512KB: firmware
+<p align="center">
+  <a href="https://github.com/Mystic99K/MelonDS-Switch-Optimized/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Mystic99K/MelonDS-Switch-Optimized?color=1B7A4E&label=Release" alt="Latest Release">
+  </a>
+  <a href="https://github.com/Mystic99K/MelonDS-Switch-Optimized/blob/main/LICENSE">
+    <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPLv3">
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Nintendo%20Switch-e60012.svg" alt="Platform: Nintendo Switch">
+  <img src="https://img.shields.io/badge/Author-Mystic99K-1D5FA7.svg" alt="Author: Mystic99K">
+</p>
 
-Firmware boot requires a firmware dump from an original DS or DS Lite.
-DS firmwares dumped from a DSi or 3DS aren't bootable and only contain configuration data, thus they are only suitable when booting games directly.
+---
 
-### Possible firmware sizes
+## Performance Benchmarks
 
- * 128KB: DSi/3DS DS-mode firmware (reduced size due to lacking bootcode)
- * 256KB: regular DS firmware
- * 512KB: iQue DS firmware
+Tested on real Nintendo Switch hardware in **Pokémon HeartGold / SoulSilver** (100% full 1x DS CPU speed, hardware `deko3d` 2D+3D renderer, 3-core async pipeline, 2-column PerfStats HUD active):
 
-DS BIOS dumps from a DSi or 3DS can be used with no compatibility issues. DSi BIOS dumps (in DSi mode) are not compatible. Or maybe they are. I don't know.
+| Mode | Clocks (CPU / GPU / RAM) | Average FPS | Instant FPS | Frame Time |
+| :--- | :--- | :---: | :---: | :---: |
+| **Handheld Stock** | `1020 / 307 / 1333 MHz` | **103.9 FPS** | **106.4 FPS** | `9.63 ms` |
+| **Overclocked** | `2091 / 883 / 1993 MHz` | **207.7 FPS** | **215.1 FPS** | `4.82 ms` |
 
-As for the rest, the interface should be pretty straightforward. If you have a question, don't hesitate to ask, though!
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/perf_stock.jpg" alt="Handheld Stock 103.9 FPS"><br>
+      <sub><b>Handheld Stock (1020 / 307 / 1333 MHz) — 103.9 FPS</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/perf_oc.jpg" alt="Overclocked 207.7 FPS"><br>
+      <sub><b>Overclocked (2091 / 883 / 1993 MHz) — 207.7 FPS</b></sub>
+    </td>
+  </tr>
+</table>
 
-## How to build
+---
 
-### Linux:
+## UI & Themes Showcase
 
-1. Install dependencies: `sudo apt install cmake libcurl4-gnutls-dev libpcap0.8-dev libsdl2-dev qt5-default libslirp-dev libarchive-dev libepoxy-dev`
-2. Download the melonDS repository and prepare:
-  ```bash
-  git clone https://github.com/Arisotura/melonDS
-  cd melonDS
-  mkdir build && cd build
-  ```
-3. Compile:
-  ```bash
-  cmake ..
-  make -j$(nproc --all)
-  ```
+Full touchscreen support across all menus, sliders, scrollable lists, and modal dialogs, with **Dark Slate** (default), **Midnight OLED**, and **Classic Melon** themes plus live Battery % & System Clock status.
 
-### Windows:
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/ui_dark_slate.jpg" alt="Dark Slate Theme"><br>
+      <sub><b>Dark Slate Theme</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/ui_midnight_oled.jpg" alt="Midnight OLED Theme"><br>
+      <sub><b>Midnight OLED Theme</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/ui_pause_savestates.jpg" alt="Pause Menu & Savestates"><br>
+      <sub><b>In-Game Pause & Savestates</b></sub>
+    </td>
+  </tr>
+</table>
 
-1. Install [MSYS2](https://www.msys2.org/)
-2. Open the **MSYS2 MinGW 64-bit** terminal
-3. Update the packages using `pacman -Syu` and reopen the terminal if it asks you to
-4. Download the melonDS repository and prepare:
-  ```bash
-  git clone https://github.com/Arisotura/melonDS
-  cd melonDS
-  mkdir build && cd build
-  ```
-#### Dynamic builds (with DLLs)
-5. Install dependencies: `pacman -S git make mingw-w64-x86_64-{cmake,mesa,SDL2,toolchain,qt5,libslirp,libarchive,libepoxy}`
-6. Compile:
-   ```bash
-   cmake .. -G "MSYS Makefiles"
-   make -j$(nproc --all)
-   ../tools/msys-dist.sh
-   ```
-If everything went well, melonDS and the libraries it needs should now be in the `dist` folder.
+---
 
-#### Static builds (without DLLs, standalone executable)
-5. Install dependencies: `pacman -S git make mingw-w64-x86_64-{cmake,mesa,SDL2,toolchain,qt5-static,libslirp,libarchive,libepoxy}`
-6. Compile:
-   ```bash
-   cmake .. -G 'MSYS Makefiles' -DBUILD_STATIC=ON -DQT5_STATIC_DIR=/mingw64/qt5-static
-   make -j$(nproc --all)
-   mkdir dist && cp melonDS.exe dist
-   ```
-If everything went well, melonDS should now be in the `dist` folder.
+## Architecture & Optimizations
 
-### macOS:
-1. Install the [Homebrew Package Manager](https://brew.sh)
-2. Install dependencies: `brew install git pkg-config cmake sdl2 qt@6 libslirp libarchive libepoxy`
-3. Download the melonDS repository and prepare:
-  ```zsh
-  git clone https://github.com/Arisotura/melonDS
-  cd melonDS
-  mkdir build && cd build
-  ```
-4. Compile:
-   ```zsh
-   cmake .. -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6);$(brew --prefix libarchive)" -DUSE_QT6=ON -DMACOS_BUNDLE_LIBS=ON
-   make -j$(sysctl -n hw.logicalcpu)
-   ```
-If everything went well, melonDS.app should now be in the curent directory.
+### 3-Core + Tegra X1 GPU Pipeline
+- **Core 0 — UI, Presentation & Audio:** `Gfx` (`deko3d` PresentQueue), Touch UI, HUD, `AudioThread`, and lock-free **`AsyncSPU`** sample mixing (`SpuWait < 0.5 µs`).
+- **Core 1 — Dedicated Emulation (`EmuThread`):** ARM9 & ARM7 AArch64 JIT, DMA, Timers, and event scheduler, completely decoupled from VSync/Present stalls.
+- **Core 2 — Lock-Free `AsyncGPU3D` Geometry Engine:** Dedicated SPSC ring buffer draining GXFIFO geometry commands in parallel with ARM9/ARM7 execution.
+- **Tegra X1 Maxwell GPU (`deko3d`):** Hardware-accelerated 2D compositing and 3D compute rasterizer (58 compiled `.dksh` shaders in RomFS).
 
-   
-## TODO LIST
+### Low-Level & AArch64 JIT Optimizations
+- **Direct Block-to-Block Linking (`B targetBlock`):** Cycle-exact inline timestamp/target checks with 1-cycle direct AArch64 branches for unconditional, conditional, and sequential fallthrough exits, with automatic link patching and icache unlinking.
+- **AArch64 `ARM_FastIndirectJump` Trampoline:** Zero-push/pop assembly fast-lookup for `BX LR` / `POP {pc}` / `MOV PC, reg` without returning to C++.
+- **L1I Cache De-Bloat & Pinned `RMemBase`:** Loads `FastMem9Start`/`FastMem7Start` (`X26`) once per slice in `ARM_Dispatch` and loads `TimestampPtr`/`TargetPtr`/`JitRXBase` via single `LDP` from `ARM` (`[RCPU, #...]`), preserving Cortex-A57's 48 KB L1I cache.
+- **Hardware `NZCV` Condition Evaluation & `LDP`/`STP`:** Uses hardware `MSR NZCV` + `B.<cc>` in `CheckCondition` and paired 64-bit `LDP`/`STP` for `LDM`/`STM`.
+- **MainRAM → GXFIFO DMA Burst Fast-Path:** Direct 32-bit burst streaming into `GPU3D::WriteToGXFIFO`, cutting `DmaTimers` time in half.
+- **NEON SIMD & Core Tuning:** NEON-accelerated `GPU3D` lighting/clipping with per-axis frustum guards, NEON `SPU::Mix`, cached `NextEventTimestamp` with `__builtin_ctz` scheduler dispatch, configurable **CPU Sync Slice** (`64`–`1024`), and Cortex-A57 `-mcpu=cortex-a57 -falign-functions=16 -falign-loops=16` + LTO.
+- **Latest Switch Firmware Ready:** Built against 2026 `libnx` + `libdeko3d` + `devkitA64` (GCC 16.1.0), hardened ASLR JIT code-memory search (`virtmemFindCodeMemory` fallback), safe `clkrst` handling, and external `sys-clk` overclock preservation.
 
- * DSi emulation
- * the impossible quest of pixel-perfect 3D graphics
- * improve libui and the emulator UI
- * support for rendering screens to separate windows
- * emulating some fancy addons
- * other non-core shit (debugger, graphics viewers, cheat crapo, etc)
+---
 
-### TODO LIST FOR LATER
+## Features & Controls
 
- * better wifi
- * maybe emulate flashcarts or other fancy hardware
- * big-endian compatibility (Wii, etc)
- * LCD refresh time (used by some games for blending effects)
- * any feature you can eventually ask for that isn't outright stupid
+| Feature / Action | Default Control / Setting |
+| :--- | :--- |
+| **Touchscreen UI** | Tap buttons/options/Back, drag sliders horizontally, drag lists vertically |
+| **UI Themes** | **Display Settings → UI Theme** (`Dark Slate`, `Midnight OLED`, `Classic Melon`) |
+| **2-Column PerfStats HUD** | **`L + R + Minus`** (cycles `Off` / `Compact FPS` / `Detailed 2-Col Bottleneck Stats`) |
+| **Dump Perf Report to SD** | **Display Settings → Dump Perf Stats to SD** (`sdmc:/switch/melonDS/perf_stats.txt`) |
+| **Turbo / Fast-Forward** | **Input Settings → Turbo** (selectable button, `Hold`/`Toggle`, `1.5x`–`Unlimited`) |
+| **Rapid Fire** | **Input Settings → Rapid Fire** (hold selectable modifier + any DS button at `30`/`15`/`10 Hz`) |
+| **Quick Save / Quick Load** | **`L + R + ZL`** (Save Slot 1) / **`L + R + ZR`** (Load Slot 1) with toast notification |
+| **Quick Screen Swap** | **`L + R + Y`** |
+| **Pause Menu** | **`L + R`** (or configured pause combo) |
 
-## Credits
+---
 
- * Martin for GBAtek, a good piece of documentation
- * Cydrak for the extra 3D GPU research
- * limittox for the icon
- * All of you comrades who have been testing melonDS, reporting issues, suggesting shit, etc
+## Installation
 
-## License
-[![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](http://www.gnu.org/licenses/gpl-3.0.en.html)
+1. Download the latest `melonDS.nro` from [**Releases**](https://github.com/Mystic99K/MelonDS-Switch-Optimized/releases/latest).
+2. Copy `melonDS.nro` to `sdmc:/switch/melonDS/melonDS.nro` on your Switch SD card.
+3. Place your legally dumped DS BIOS & firmware files in `sdmc:/switch/melonDS/`:
+   - `bios7.bin`, `bios9.bin`, `firmware.bin` (for DS mode)
+   - `biosdsi7.rom`, `biosdsi9.rom`, `firmware_dsi.bin`, `nand.bin` (optional, for DSi mode)
+4. Launch via Homebrew Menu using **Title Override** (hold `R` while launching a game) for full RAM access.
 
-melonDS is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+---
+
+## Building from Source
+
+Requires [devkitPro](https://devkitpro.org/) with `devkitA64`, `libnx`, `libdeko3d`, `uam`, `nacptool`, `elf2nro`, `CMake`, and `Ninja`.
+
+```bash
+cmake -S . -B build-switch -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchain-cross-Switch.cmake \
+  -DCMAKE_BUILD_TYPE=Release
+ninja -C build-switch
+```
+
+The self-contained Switch homebrew binary is output to `build-switch/melonDS.nro`.
+
+---
+
+## Credits & License
+
+- **MelonDS Switch Optimized:** [Mystic99K](https://github.com/Mystic99K)
+- **Original melonDS & Switch Port:** Arisotura, RSDuck, Hydr8gon, and the melonDS contributors.
+- Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.

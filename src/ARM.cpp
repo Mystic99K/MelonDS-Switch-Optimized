@@ -29,7 +29,7 @@
 #ifdef JIT_ENABLED
 #include "ARMJIT.h"
 #include "ARMJIT_Memory.h"
-#include "ARMJIT_x64/ARMJIT_Offsets.h"
+#include "ARMJIT_A64/ARMJIT_Offsets.h"
 static_assert(offsetof(ARM, Num) == ARM_Num_offset, "");
 static_assert(offsetof(ARM, Cycles) == ARM_Cycles_offset, "");
 static_assert(offsetof(ARM, StopExecution) == ARM_StopExecution_offset, "");

@@ -75,7 +75,7 @@ else()
 	option(ENABLE_LTO "Enable link-time optimization" OFF)
 endif()
 
-option(ENABLE_OGLRENDERER "Enable OpenGL renderer" ON)
+option(ENABLE_OGLRENDERER "Enable OpenGL renderer" OFF)
 
 if (ENABLE_OGLRENDERER)
     add_definitions(-DOGLRENDERER_ENABLED)
@@ -141,14 +141,9 @@ if (CCACHE)
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
 endif()
 
-option(BUILD_QT_SDL "Build Qt/SDL frontend" ON)
 option(BUILD_SWITCH "Build Switch frontend" ON)
 
 add_subdirectory(src)
-
-if (BUILD_QT_SDL)
-	add_subdirectory(src/frontend/qt_sdl)
-endif()
 
 if (BUILD_SWITCH)
     add_subdirectory(src/frontend/switch)

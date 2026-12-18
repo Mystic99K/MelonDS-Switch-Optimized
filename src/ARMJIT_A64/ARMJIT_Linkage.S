@@ -16,7 +16,7 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
-#include "../ARMJIT_x64/ARMJIT_Offsets.h"
+#include "ARMJIT_Offsets.h"
 
 .text
 
