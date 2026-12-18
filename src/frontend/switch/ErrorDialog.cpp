@@ -19,9 +19,9 @@ void Open(const std::string& message)
 
         bool operator()(BoxGui::Frame& rootFrame)
         {
-            Gfx::Color color = DarkColor;
+            Gfx::Color color = PopupDimColor;
             // fade in
-            color.A = (float)std::min((Gfx::AnimationTimestamp - StartTimestamp) * 5.0, 0.8);
+            color.A = (float)std::min((Gfx::AnimationTimestamp - StartTimestamp) * 5.0, (double)PopupDimColor.A);
             Gfx::DrawRectangle(rootFrame.Area.Position, rootFrame.Area.Size, color);
 
             Gfx::Vector2f Size = rootFrame.Area.Size * 0.5f;
@@ -47,7 +47,7 @@ void Open(const std::string& message)
             Gfx::DrawRectangle(okFrame.Area.Position, okFrame.Area.Size, WidgetColorVibrant);
             Gfx::DrawText(Gfx::SystemFontStandard,
                 okFrame.Area.Position + Gfx::Vector2f{15.f, okFrame.Area.Size.Y/2}, TextLineHeight,
-                DarkColor,
+                HudTextColor,
                 Gfx::align_Left, Gfx::align_Center,
                 "Ok");
             

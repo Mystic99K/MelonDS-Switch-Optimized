@@ -63,9 +63,9 @@ void DoGui(BoxGui::Frame& parent)
         Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, TextLineHeight, explanation) + Gfx::Vector2f{28.f, 0.f};
         BoxGui::Frame frame{parent, skewer.Spit(textSize + Padding * 2.f), Padding, Padding};
 
-        Gfx::DrawRectangle(frame.UnpaddedArea().Position, frame.UnpaddedArea().Size, DarkColor, true);
-        Gfx::DrawText(Gfx::SystemFontNintendoExt, frame.Area.Position, TextLineHeight, WidgetColorBright, Gfx::align_Left, Gfx::align_Left, buttonIcon);
-        Gfx::DrawText(Gfx::SystemFontStandard, frame.Area.Position + Gfx::Vector2f{28.f, 0.f}, TextLineHeight, WidgetColorBright, Gfx::align_Left, Gfx::align_Left, explanation);
+        Gfx::DrawRectangle(frame.UnpaddedArea().Position, frame.UnpaddedArea().Size, HudBgColor, true);
+        Gfx::DrawText(Gfx::SystemFontNintendoExt, frame.Area.Position, TextLineHeight, HudTextColor, Gfx::align_Left, Gfx::align_Left, buttonIcon);
+        Gfx::DrawText(Gfx::SystemFontStandard, frame.Area.Position + Gfx::Vector2f{28.f, 0.f}, TextLineHeight, HudTextColor, Gfx::align_Left, Gfx::align_Left, explanation);
 
         i++;
     }

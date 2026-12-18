@@ -39,8 +39,12 @@ Gfx::Color WallpaperColor = {(u32)0x12151EFF};
 Gfx::Color DarkColor = {(u32)0xF0F4FAFF};
 Gfx::Color DarkColorTransparent = {(u32)0x1C2130E0};
 Gfx::Color WidgetColorBright = {(u32)0x1C2130FF};
-Gfx::Color WidgetColorVibrant = {(u32)0x3DD68CFF};
+Gfx::Color WidgetColorVibrant = {(u32)0x1B7A4EFF};
 Gfx::Color SeparatorColor = {(u32)0x2E364DFF};
+
+Gfx::Color HudBgColor = {(u32)0x0E1118DC};
+Gfx::Color HudTextColor = {(u32)0xF5F8FFFF};
+Gfx::Color PopupDimColor = {(u32)0x06080EC0};
 
 void ApplyTheme(int theme)
 {
@@ -51,7 +55,7 @@ void ApplyTheme(int theme)
         WidgetColorBright = {(u32)0x111318FF};
         DarkColorTransparent = {(u32)0x0A0C10E8};
         DarkColor = {(u32)0xF5F7FAFF};
-        WidgetColorVibrant = {(u32)0x38BDF8FF};
+        WidgetColorVibrant = {(u32)0x1D5FA7FF};
         SeparatorColor = {(u32)0x222633FF};
         break;
     case 2: // Classic Melon
@@ -59,7 +63,7 @@ void ApplyTheme(int theme)
         DarkColor = {(u32)0x292F36FF};
         DarkColorTransparent = {(u32)0x292F36CC};
         WidgetColorBright = {(u32)0xF7FFF7FF};
-        WidgetColorVibrant = {(u32)0x4CA12CFF};
+        WidgetColorVibrant = {(u32)0x3B8224FF};
         SeparatorColor = {(u32)0x909797FF};
         break;
     case 0: // Dark Slate (Default)
@@ -68,7 +72,7 @@ void ApplyTheme(int theme)
         WidgetColorBright = {(u32)0x1C2130FF};
         DarkColorTransparent = {(u32)0x1C2130E0};
         DarkColor = {(u32)0xF0F4FAFF};
-        WidgetColorVibrant = {(u32)0x3DD68CFF};
+        WidgetColorVibrant = {(u32)0x1B7A4EFF};
         SeparatorColor = {(u32)0x2E364DFF};
         break;
     }
@@ -95,9 +99,9 @@ static void DrawToast(int screenWidth, int screenHeight)
     Gfx::Vector2f boxSize = textSize + Gfx::Vector2f{28.f, 16.f};
     Gfx::Vector2f boxPos = {(screenWidth - boxSize.X) * 0.5f, (float)screenHeight - boxSize.Y - 28.f};
 
-    Gfx::DrawRectangle(boxPos, boxSize, DarkColorTransparent);
+    Gfx::DrawRectangle(boxPos, boxSize, HudBgColor);
     Gfx::DrawRectangle({boxPos.X, boxPos.Y + boxSize.Y - 3.f}, {boxSize.X, 3.f}, WidgetColorVibrant);
-    Gfx::DrawText(Gfx::SystemFontStandard, boxPos + Gfx::Vector2f{14.f, 8.f}, fontSize, DarkColor,
+    Gfx::DrawText(Gfx::SystemFontStandard, boxPos + Gfx::Vector2f{14.f, 8.f}, fontSize, HudTextColor,
         Gfx::align_Left, Gfx::align_Left, ToastText);
 }
 
@@ -122,8 +126,8 @@ static void DrawStatusPill(int screenWidth)
     Gfx::Vector2f pillSize = textSize + Gfx::Vector2f{20.f, 10.f};
     Gfx::Vector2f pillPos = {(float)screenWidth - pillSize.X - 14.f, (BackButtonHeight - pillSize.Y) * 0.5f};
 
-    Gfx::DrawRectangle(pillPos, pillSize, DarkColorTransparent);
-    Gfx::DrawText(Gfx::SystemFontStandard, pillPos + Gfx::Vector2f{10.f, 5.f}, fontSize, DarkColor,
+    Gfx::DrawRectangle(pillPos, pillSize, HudBgColor);
+    Gfx::DrawText(Gfx::SystemFontStandard, pillPos + Gfx::Vector2f{10.f, 5.f}, fontSize, HudTextColor,
         Gfx::align_Left, Gfx::align_Left, statusBuf);
 }
 
@@ -1118,7 +1122,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
 
     if (Config::ShowPerformanceMetrics && Config::PerfHudMode == 0 && State == emuState_Running)
     {
-        Gfx::DrawRectangle({0.f, 0.f}, {4.f*FrametimeHistogramLen, TextLineHeight * 4.f}, DarkColorTransparent);
+        Gfx::DrawRectangle({0.f, 0.f}, {4.f*FrametimeHistogramLen, TextLineHeight * 4.f}, HudBgColor);
         float sum = 0.f, max = 0.f, min = infinityf();
         for (int i = 0; i < FrametimeHistogramLen; i++)
         {
@@ -1131,14 +1135,14 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         for (int i = 0; i < FrametimeHistogramLen; i++)
         {
             float frametime = FrametimeHistogram[idx];
-            Gfx::DrawRectangle({i * 3.f, TextLineHeight}, {3.f, frametime / max * TextLineHeight}, WidgetColorBright);
+            Gfx::DrawRectangle({i * 3.f, TextLineHeight}, {3.f, frametime / max * TextLineHeight}, HudTextColor);
             idx++;
             if (idx == FrametimeHistogramLen)
                 idx = 0;
         }
 
         float averageFrametime = sum / (float)FrametimeHistogramLen;
-        Gfx::DrawText(Gfx::SystemFontStandard, {0.f, 0.f}, TextLineHeight, WidgetColorBright, "avg: %.2fms min %.2fms max: %.2fms\n\nprof: %.2fms", averageFrametime, min, max, Profiler::Sum);
+        Gfx::DrawText(Gfx::SystemFontStandard, {0.f, 0.f}, TextLineHeight, HudTextColor, "avg: %.2fms min %.2fms max: %.2fms\n\nprof: %.2fms", averageFrametime, min, max, Profiler::Sum);
     }
 
     if (Config::PerfHudMode > 0 && State == emuState_Running)
@@ -1153,8 +1157,8 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         const float hudFontSize = TextLineHeight * (Config::PerfHudMode == 2 ? 0.78f : 0.85f);
         const float hudOffsetY = 8.f;
         Gfx::Vector2f textSize = Gfx::MeasureText(Gfx::SystemFontStandard, hudFontSize, hudBuf);
-        Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{20.f, 14.f}, DarkColorTransparent);
-        Gfx::DrawText(Gfx::SystemFontStandard, {18.f, hudOffsetY + 7.f}, hudFontSize, WidgetColorBright,
+        Gfx::DrawRectangle({8.f, hudOffsetY}, textSize + Gfx::Vector2f{20.f, 14.f}, HudBgColor);
+        Gfx::DrawText(Gfx::SystemFontStandard, {18.f, hudOffsetY + 7.f}, hudFontSize, HudTextColor,
             Gfx::align_Left, Gfx::align_Left, hudBuf);
     }
 
@@ -1170,7 +1174,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         Gfx::Vector2f badgeSize = textSize + Gfx::Vector2f{18.f, 10.f};
         Gfx::Vector2f badgePos = {(float)screenW - badgeSize.X - 12.f, 10.f};
         Gfx::DrawRectangle(badgePos, badgeSize, WidgetColorVibrant);
-        Gfx::DrawText(Gfx::SystemFontStandard, badgePos + Gfx::Vector2f{9.f, 5.f}, badgeFont, WallpaperColor,
+        Gfx::DrawText(Gfx::SystemFontStandard, badgePos + Gfx::Vector2f{9.f, 5.f}, badgeFont, HudTextColor,
             Gfx::align_Left, Gfx::align_Left, label);
     }
 
@@ -1179,7 +1183,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
     if (State == emuState_Paused)
     {
         // blend down
-        Gfx::DrawRectangle({0.f, 0.f}, {1280.f, 1280.f}, DarkColorTransparent);
+        Gfx::DrawRectangle({0.f, 0.f}, {1280.f, 1280.f}, PopupDimColor);
     }
 }
 

@@ -134,9 +134,9 @@ void DoCombobox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
 
             bool operator()(BoxGui::Frame& rootFrame)
             {
-                Gfx::Color color = DarkColor;
+                Gfx::Color color = PopupDimColor;
                 // fade in
-                color.A = (float)std::min((Gfx::AnimationTimestamp - StartTimestamp) * 5.0, 0.8);
+                color.A = (float)std::min((Gfx::AnimationTimestamp - StartTimestamp) * 5.0, (double)PopupDimColor.A);
                 Gfx::DrawRectangle(rootFrame.Area.Position, rootFrame.Area.Size, color);
 
                 Gfx::Vector2f Size = rootFrame.Area.Size * 0.9f;
@@ -173,17 +173,18 @@ void DoCombobox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
                         Gfx::DrawRectangle(optionFrame.Area.Position, optionFrame.Area.Size, WidgetColorVibrant);
 
                     BoxGui::Skewer optionSkewer{optionFrame, optionFrame.Area.Size.Y/2.f, BoxGui::direction_Horizontal};
+                    Gfx::Color rowTextColor = selected ? HudTextColor : DarkColor;
                     if (SelectedOption == i)
                     {
                         optionSkewer.AlignLeft(20.f);
-                        Gfx::DrawText(Gfx::SystemFontNintendoExt, optionSkewer.CurrentPosition(), TextLineHeight, DarkColor,
+                        Gfx::DrawText(Gfx::SystemFontNintendoExt, optionSkewer.CurrentPosition(), TextLineHeight, rowTextColor,
                             Gfx::align_Left, Gfx::align_Center, GFX_NINTENDOFONT_CHECKMARK);
 
                         KeyExplanation::Explain(KeyExplanation::button_A, "Choose");
                     }
                     optionSkewer.AlignLeft(50.f);
 
-                    Gfx::DrawText(Gfx::SystemFontStandard, optionSkewer.CurrentPosition(), TextLineHeight, DarkColor,
+                    Gfx::DrawText(Gfx::SystemFontStandard, optionSkewer.CurrentPosition(), TextLineHeight, rowTextColor,
                         Gfx::align_Left, Gfx::align_Center, curOption);
 
                     if (i > 0)

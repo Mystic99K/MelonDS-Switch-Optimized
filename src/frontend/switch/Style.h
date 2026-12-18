@@ -14,6 +14,10 @@ extern Gfx::Color WidgetColorBright;
 extern Gfx::Color WidgetColorVibrant;
 extern Gfx::Color SeparatorColor;
 
+extern Gfx::Color HudBgColor;
+extern Gfx::Color HudTextColor;
+extern Gfx::Color PopupDimColor;
+
 void ApplyTheme(int theme);
 
 #endif
