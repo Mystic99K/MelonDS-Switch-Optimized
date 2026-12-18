@@ -206,7 +206,7 @@ void DoCombobox(BoxGui::Frame& parent, BoxGui::Skewer& skewer, const char* name,
                 KeyExplanation::Explain(KeyExplanation::button_B, "Cancel");
 
                 const double fadeoutLength = 0.25;
-                if (BoxGui::CancelPressed())
+                if (BoxGui::CancelPressed() || BoxGui::TappedOutside(dialogFrame.Area))
                 {
                     EndTimestamp = 0.f;
                 }

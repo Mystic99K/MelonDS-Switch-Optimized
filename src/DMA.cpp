@@ -275,6 +275,23 @@ void DMA::Run9()
             RemCount -= count;
             CurSrcAddr += (count * SrcAddrInc) << 2;
         }
+        else if (CurDstAddr == 0x04000400 && DstAddrInc == 0 && SrcAddrInc == 1 &&
+                 (CurSrcAddr >> 24) == 0x02 && !Stall)
+        {
+            s32 stepCycles = unitcycles << NDS::ARM9ClockShift;
+            while (IterCount > 0 && !Stall)
+            {
+                NDS::ARM9Timestamp += stepCycles;
+                u32 val = *(u32*)&NDS::MainRAM[CurSrcAddr & NDS::MainRAMMask & ~3u];
+                GPU3D::WriteToGXFIFO(val);
+
+                CurSrcAddr += 4;
+                IterCount--;
+                RemCount--;
+
+                if (NDS::ARM9Timestamp >= NDS::ARM9Target) break;
+            }
+        }
         else if (SrcAddrInc == 1 && DstAddrInc == 1 &&
                  (CurSrcAddr >> 24) == 0x02 && (CurDstAddr >> 24) == 0x02 &&
                  unitcycles > 0 && !Stall)

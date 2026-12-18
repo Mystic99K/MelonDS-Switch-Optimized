@@ -208,14 +208,27 @@ bool TouchHeldPrev = false;
 bool TouchDragging = false;
 bool TouchScrollActive = false;
 bool PendingTouchConfirm = false;
+bool TouchInputEnabled = true;
+bool TouchJustTapped = false;
 Gfx::Vector2f TouchStartPos{};
 Gfx::Vector2f TouchLastPos{};
 Gfx::Vector2f TouchCurPos{};
+
+void SetTouchInputEnabled(bool enabled)
+{
+    TouchInputEnabled = enabled;
+}
+
+bool TappedOutside(const Rect& rect)
+{
+    return TouchInputEnabled && TouchJustTapped && !rect.ContainsPoint(TouchCurPos);
+}
 
 void FeedTouch(bool touched, Gfx::Vector2f pos)
 {
     TouchHeldPrev = TouchHeldNow;
     TouchHeldNow = touched;
+    TouchJustTapped = (!TouchHeldNow && TouchHeldPrev && !TouchDragging);
 
     if (touched && !TouchHeldPrev)
     {
@@ -236,7 +249,7 @@ void FeedTouch(bool touched, Gfx::Vector2f pos)
 
 bool GetTouchSliderDrag(const Rect& barRect, float& outNorm)
 {
-    if (!TouchHeldNow || barRect.Size.X <= 0.f)
+    if (!TouchInputEnabled || CurrentModalDialog || !TouchHeldNow || barRect.Size.X <= 0.f)
         return false;
     Rect hitRect{{barRect.Position.X - 24.f, barRect.Position.Y - 28.f}, {barRect.Size.X + 48.f, barRect.Size.Y + 56.f}};
     if (!hitRect.ContainsPoint(TouchStartPos))
@@ -308,41 +321,6 @@ void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
         KeysDown |= HidNpadButton_A;
         PendingTouchConfirm = false;
     }
-
-    // Touch drag scrolling on active scroll frames
-    if (TouchHeldNow && TouchDragging)
-    {
-        Gfx::Vector2f delta = TouchCurPos - TouchLastPos;
-        for (auto& kv : ScrollFrames)
-        {
-            if (kv.second.ModalLevel == ModalLevel() && kv.second.Area.ContainsPoint(TouchStartPos))
-            {
-                int sax = kv.second.Axis;
-                kv.second.Scroll = std::clamp(kv.second.Scroll - delta.Components[sax], kv.second.ScrollMin, kv.second.ScrollMax);
-                TouchScrollActive = true;
-            }
-        }
-    }
-
-    // Touch tap hit-testing on finger release
-    if (!TouchHeldNow && TouchHeldPrev && !TouchDragging)
-    {
-        for (auto& it : InputFrames)
-        {
-            if (!it.second.Area.ContainsPoint(TouchCurPos))
-                continue;
-            if (it.second.ParentScrollId != UINT64_MAX)
-            {
-                auto sit = ScrollFrames.find(it.second.ParentScrollId);
-                if (sit != ScrollFrames.end() && !sit->second.Area.ContainsPoint(TouchCurPos))
-                    continue;
-            }
-            NextSelection[ModalLevel()] = it.first;
-            SkipScrollAnimation = true;
-            PendingTouchConfirm = true;
-            break;
-        }
-    }
     if (KeysToRepeat == 0)
     {
         KeyRepeatTime = 0.22f;
@@ -371,6 +349,7 @@ void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
         DirectionsCaptured = 0;
         FirstElement = UINT64_MAX;
         InputFrames.clear();
+        TouchInputEnabled = true;
 
         if (!(*CurrentModalDialog)(rootFrame))
             CurrentModalDialog.reset();
@@ -386,6 +365,42 @@ void Update(Frame& rootFrame, u64 keysDown, u64 keysUp)
     {
         ResetSelection();
     }
+
+    // Touch drag scrolling and tap hit-testing run AFTER modal rendering so InputFrames
+    // contains ONLY the active modal's elements when a modal popup is open.
+    if (TouchInputEnabled && TouchHeldNow && TouchDragging)
+    {
+        Gfx::Vector2f delta = TouchCurPos - TouchLastPos;
+        for (auto& kv : ScrollFrames)
+        {
+            if (kv.second.ModalLevel == ModalLevel() && kv.second.Area.ContainsPoint(TouchStartPos))
+            {
+                int sax = kv.second.Axis;
+                kv.second.Scroll = std::clamp(kv.second.Scroll - delta.Components[sax], kv.second.ScrollMin, kv.second.ScrollMax);
+                TouchScrollActive = true;
+            }
+        }
+    }
+
+    if (TouchInputEnabled && TouchJustTapped)
+    {
+        for (auto& it : InputFrames)
+        {
+            if (!it.second.Area.ContainsPoint(TouchCurPos))
+                continue;
+            if (it.second.ParentScrollId != UINT64_MAX)
+            {
+                auto sit = ScrollFrames.find(it.second.ParentScrollId);
+                if (sit != ScrollFrames.end() && !sit->second.Area.ContainsPoint(TouchCurPos))
+                    continue;
+            }
+            NextSelection[ModalLevel()] = it.first;
+            SkipScrollAnimation = true;
+            PendingTouchConfirm = true;
+            break;
+        }
+    }
+    TouchInputEnabled = true;
 
     int axis = -1;
     int direction = 0;

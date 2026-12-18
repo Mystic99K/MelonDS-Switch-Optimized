@@ -54,7 +54,7 @@ void Open(const std::string& message)
             KeyExplanation::Explain(KeyExplanation::button_A, "Ok");
 
             const double fadeoutLength = 0.25;
-            if (BoxGui::ConfirmPressed())
+            if (BoxGui::ConfirmPressed() || BoxGui::CancelPressed() || BoxGui::TappedOutside(dialogFrame.Area))
                 EndTimestamp = 0.f;
             return EndTimestamp < 0.0 || Gfx::AnimationTimestamp - EndTimestamp < fadeoutLength;
         }

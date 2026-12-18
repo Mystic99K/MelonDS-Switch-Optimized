@@ -141,6 +141,8 @@ void ForceSelecton(u64 uniqueName, bool skipAnimation = true, int level = -1);
 u64 MakeUniqueName(const char* name, int salt);
 
 void FeedTouch(bool touched, Gfx::Vector2f pos);
+void SetTouchInputEnabled(bool enabled);
+bool TappedOutside(const Rect& rect);
 bool GetTouchSliderDrag(const Rect& barRect, float& outNorm);
 
 void Update(Frame& rootFrame, u64 keysDown, u64 keysUp);
