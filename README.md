@@ -24,7 +24,7 @@
 
 ## Performance Benchmarks
 
-Tested on real Nintendo Switch hardware in **Pokémon HeartGold / SoulSilver** (100% full 1x DS CPU speed, hardware `deko3d` 2D+3D renderer, 3-core async pipeline, 2-column PerfStats HUD active):
+Tested on real Nintendo Switch hardware in **Pokémon HeartGold / SoulSilver** with the **FPS limiter disabled (uncapped)** to measure maximum emulation throughput (100% full 1x DS CPU speed, hardware `deko3d` 2D+3D renderer, 3-core async pipeline, 2-column PerfStats HUD active):
 
 | Mode | Clocks (CPU / GPU / RAM) | Average FPS | Instant FPS | Frame Time |
 | :--- | :--- | :---: | :---: | :---: |
