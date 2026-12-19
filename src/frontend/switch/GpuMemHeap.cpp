@@ -127,7 +127,7 @@ GpuMemHeap::GpuMemHeap(dk::Device device, u32 size, u32 flags, u32 blockPoolSize
 {
     assert((size & (DK_MEMBLOCK_ALIGNMENT - 1)) == 0 && "block size not properly aligned");
     u32 sizeLog2 = 31 - __builtin_clz(size);
-    if (((u32)1 << sizeLog2) > size)
+    if (((u32)1 << sizeLog2) < size)
         sizeLog2++; // round up to the next power of two
     assert(sizeLog2 >= 5);
 
