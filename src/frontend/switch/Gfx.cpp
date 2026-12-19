@@ -549,7 +549,7 @@ void Init()
         .setFlushThreshold(DK_QUEUE_MIN_CMDMEM_SIZE)
         .create();
 
-    TextureHeap.emplace(Device, 1024*1024*120, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 1024*8);
+    TextureHeap.emplace(Device, 1024*1024*160, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, 1024*8);
     ShaderCodeHeap.emplace(Device, 1024*1024*12,
         DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code, 64);
     DataHeap.emplace(Device, 1024*1024*256, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, 128);

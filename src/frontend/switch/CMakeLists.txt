@@ -46,7 +46,7 @@ target_include_directories(melonDS.elf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(melonDS.elf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/control.nacp
-                   COMMAND ${NACPTOOL} --create "MelonDS Switch Optimized" "Mystic99K" "3.1.0" ${CMAKE_BINARY_DIR}/control.nacp)
+                   COMMAND ${NACPTOOL} --create "MelonDS Switch Optimized" "Mystic99K" "3.2.0" ${CMAKE_BINARY_DIR}/control.nacp)
 
 make_directory(${CMAKE_BINARY_DIR}/romfs/shaders)
 
@@ -62,6 +62,11 @@ compile_shader(vert ../../shaders/FullscreenQuad_vsh)
 compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJ_fsh "ComposeBGOBJ")
 compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJDirectBitmapOnly_fsh "ShowBitmap")
 compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJShowBitmap_fsh "ShowBitmap;ComposeBGOBJ")
+compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJHiRes_fsh "ComposeBGOBJ;HiRes3D")
+compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJDirectBitmapOnlyHiRes_fsh "ShowBitmap;HiRes3D")
+compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJShowBitmapHiRes_fsh "ShowBitmap;ComposeBGOBJ;HiRes3D")
+compile_shader(vert ../../shaders/GPU3D_HiRes_vsh)
+compile_shader(frag ../../shaders/GPU3D_HiRes_fsh)
 compile_shader_instance(frag ../../shaders/BGText_fsh BGText4bpp_fsh "Text4bpp")
 compile_shader_instance(frag ../../shaders/BGText_fsh BGText4bppMosaic_fsh "Text4bpp;Mosaic")
 compile_shader_instance(frag ../../shaders/BGText_fsh BGText8bpp_fsh "Text8bpp")

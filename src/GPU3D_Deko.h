@@ -53,6 +53,8 @@ private:
     dk::Shader ShaderCalculateWorkListOffset;
     dk::Shader ShaderSortWork;
     dk::Shader ShaderFinalPass[8];
+    dk::Shader ShaderHiResVsh;
+    dk::Shader ShaderHiResFsh;
 
     CmdMemRing<2> CmdMem;
     GpuMemHeap::Allocation YSpanIndicesTextureMemory;
@@ -63,6 +65,21 @@ private:
     GpuMemHeap::Allocation RenderPolygonMemory[2];
     GpuMemHeap::Allocation TileMemory;
     GpuMemHeap::Allocation FinalTileMemory;
+
+    dk::Image _3DDepthStencilHiRes;
+    GpuMemHeap::Allocation _3DDepthStencilHiResMemory;
+
+    struct HiResVertex
+    {
+        float Pos[4];
+        float UV[3];
+        float Color[4];
+        u32 Flags;
+    };
+    static const u32 MaxHiResVertices = 65536;
+    GpuMemHeap::Allocation HiResVertexMemory[2];
+
+    int LastRenderScale = 0;
 
     GpuMemHeap::Allocation ImageDescriptors;
     GpuMemHeap::Allocation SamplerDescriptors;
@@ -257,6 +274,8 @@ private:
     void SetupAttrs(SpanSetupY* span, Polygon* poly, int from, int to);
     void SetupYSpan(int polynum, SpanSetupY* span, Polygon* poly, int from, int to, u32 y, int side);
     void SetupYSpanDummy(SpanSetupY* span, Polygon* poly, int vertex, int side);
+
+    void RenderFrameHiRes(int scale);
 };
 
 }

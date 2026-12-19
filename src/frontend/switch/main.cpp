@@ -524,10 +524,11 @@ void Init()
     {
         for (int i = 0; i < 2; i++)
         {
-            FramebufferTextures[j][i] = Gfx::TextureCreateExternal(256, 192, 
+            FramebufferTextures[j][i] = Gfx::TextureCreateExternal(1024, 768, 
                 ((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->GetFramebuffer(j, i));
         }
     }
+    ((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->SetRenderScale(Config::InternalResolution + 1);
 
     UpdateScreenLayout();
 
@@ -697,15 +698,16 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
         }
         if (lrHeld && (keysDown & HidNpadButton_X))
         {
-            Config::SuperResolution = (Config::SuperResolution + 1) % 4;
+            Config::InternalResolution = (Config::InternalResolution + 1) % 4;
+            ((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->SetRenderScale(Config::InternalResolution + 1);
             Config::Save();
-            static const char* srNames[] = {
-                "Super Resolution: Off",
-                "Super Resolution: Sharp Bilinear",
-                "Super Resolution: CAS / FSR",
-                "Super Resolution: Edge-Directed xBR"
+            static const char* resNames[] = {
+                "Render Resolution: 1x (256x192)",
+                "Render Resolution: 2x (512x384)",
+                "Render Resolution: 3x (768x576)",
+                "Render Resolution: 4x (1024x768)"
             };
-            ShowToast(srNames[Config::SuperResolution]);
+            ShowToast(resNames[Config::InternalResolution]);
         }
         if (lrHeld && (keysDown & HidNpadButton_ZL))
         {
@@ -1102,8 +1104,13 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
 
     if (State != emuState_Nothing)
     {
+        auto* deko2D = (GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get();
+        deko2D->SetRenderScale(Config::InternalResolution + 1);
         int frontBuf = GPU::FrontBuffer;
-        Gfx::WaitForFenceReady(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferReady[frontBuf]);
+        Gfx::WaitForFenceReady(deko2D->FramebufferReady[frontBuf]);
+        int fbScale = deko2D->GetFramebufferScale(frontBuf);
+        if (fbScale < 1) fbScale = 1;
+        if (fbScale > 4) fbScale = 4;
         Gfx::SetSampler(((Config::SuperResolution > 0 || Config::Filtering != 0) ? Gfx::sampler_Linear : Gfx::sampler_Nearest) | Gfx::sampler_ClampToEdge);
         Gfx::SetScreenShader(Config::SuperResolution);
         for (int i = 0; i < ScreensVisible; i++)
@@ -1111,10 +1118,10 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
             Gfx::DrawRectangle(FramebufferTextures[frontBuf][ScreenKinds[i]], 
                 ScreenPoints[i][0], ScreenPoints[i][1],
                 ScreenPoints[i][2], ScreenPoints[i][3],
-                {0.f, 0.f}, {256.f, 192.f});
+                {0.f, 0.f}, {256.f * fbScale, 192.f * fbScale});
         }
         Gfx::SetScreenShader(0);
-        Gfx::SignalFence(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferPresented[frontBuf]);
+        Gfx::SignalFence(deko2D->FramebufferPresented[frontBuf]);
     }
 
     if (State == emuState_Running && touchUseCursor)

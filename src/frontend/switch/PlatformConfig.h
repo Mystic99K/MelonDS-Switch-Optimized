@@ -18,6 +18,7 @@ extern int ScreenLayout;
 extern int ScreenSwap;
 extern int ScreenSizing;
 extern int Filtering;
+extern int InternalResolution;
 extern int SuperResolution;
 extern int IntegerScaling;
 extern int ScreenAspectTop;

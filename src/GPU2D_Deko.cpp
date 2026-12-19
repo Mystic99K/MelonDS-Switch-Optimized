@@ -25,8 +25,8 @@ DekoRenderer::DekoRenderer() :
 
     dk::ImageLayout finalFbLayout;
     dk::ImageLayoutMaker{Gfx::Device}
-        .setDimensions(256, 192)
-        .setFlags(DkImageFlags_UsageRender)
+        .setDimensions(1024, 768)
+        .setFlags(DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine)
         .setFormat(DkImageFormat_RGBA8_Unorm)
         .initialize(finalFbLayout);
     FinalFramebufferMemory = Gfx::TextureHeap->Alloc(finalFbLayout.getSize() * 4, finalFbLayout.getAlignment());
@@ -56,6 +56,15 @@ DekoRenderer::DekoRenderer() :
 
     _3DFramebufferMemory = Gfx::TextureHeap->Alloc(intermedFbLayout.getSize(), intermedFbLayout.getAlignment());
     _3DFramebuffer.initialize(intermedFbLayout, Gfx::TextureHeap->MemBlock, _3DFramebufferMemory.Offset);
+
+    dk::ImageLayout _3dFbHiResLayout;
+    dk::ImageLayoutMaker{Gfx::Device}
+        .setDimensions(1024, 768)
+        .setFlags(DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine)
+        .setFormat(DkImageFormat_RGBA8_Unorm)
+        .initialize(_3dFbHiResLayout);
+    _3DFramebufferHiResMemory = Gfx::TextureHeap->Alloc(_3dFbHiResLayout.getSize(), _3dFbHiResLayout.getAlignment());
+    _3DFramebufferHiRes.initialize(_3dFbHiResLayout, Gfx::TextureHeap->MemBlock, _3DFramebufferHiResMemory.Offset);
 
     dk::ImageLayout objWindowLayout;
     dk::ImageLayoutMaker{Gfx::Device}
@@ -160,6 +169,7 @@ DekoRenderer::DekoRenderer() :
         imageDescriptors[descriptorOffset_OBJWindow+i].initialize(dk::ImageView{OBJWindow[i]});
     }
     imageDescriptors[descriptorOffset_3DFramebuffer].initialize(dk::ImageView{_3DFramebuffer});
+    imageDescriptors[descriptorOffset_3DFramebufferHiRes].initialize(dk::ImageView{_3DFramebufferHiRes});
     imageDescriptors[descriptorOffset_DisabledBG].initialize(dk::ImageView{DisabledBG});
     imageDescriptors[descriptorOffset_MosaicTable].initialize(dk::ImageView{MosaicTable});
 
@@ -170,6 +180,9 @@ DekoRenderer::DekoRenderer() :
     Gfx::LoadShader("romfs:/shaders/ComposeBGOBJ_fsh.dksh", ShaderComposeBGOBJ);
     Gfx::LoadShader("romfs:/shaders/ComposeBGOBJDirectBitmapOnly_fsh.dksh", ShaderComposeBGOBJDirectBitmapOnly);
     Gfx::LoadShader("romfs:/shaders/ComposeBGOBJShowBitmap_fsh.dksh", ShaderComposeBGOBJShowBitmap);
+    Gfx::LoadShader("romfs:/shaders/ComposeBGOBJHiRes_fsh.dksh", ShaderComposeBGOBJHiRes);
+    Gfx::LoadShader("romfs:/shaders/ComposeBGOBJDirectBitmapOnlyHiRes_fsh.dksh", ShaderComposeBGOBJDirectBitmapOnlyHiRes);
+    Gfx::LoadShader("romfs:/shaders/ComposeBGOBJShowBitmapHiRes_fsh.dksh", ShaderComposeBGOBJShowBitmapHiRes);
     Gfx::LoadShader("romfs:/shaders/BGText4bpp_fsh.dksh", ShaderBGText4Bpp[0]);
     Gfx::LoadShader("romfs:/shaders/BGText4bppMosaic_fsh.dksh", ShaderBGText4Bpp[1]);
     Gfx::LoadShader("romfs:/shaders/BGText8bpp_fsh.dksh", ShaderBGText8Bpp[0]);
@@ -292,6 +305,10 @@ void DekoRenderer::Reset()
     }
 
     memset(OAMShadow, 0, sizeof(OAMShadow));
+
+    ActiveRenderScale = DesiredRenderScale.load(std::memory_order_relaxed);
+    FramebufferScale[0] = ActiveRenderScale;
+    FramebufferScale[1] = ActiveRenderScale;
 }
 
 void DekoRenderer::DrawScanline(u32 line, Unit* unit)
@@ -905,7 +922,7 @@ void DekoRenderer::DoCapture()
 
 void DekoRenderer::VBlankEnd(Unit* unitA, Unit* unitB)
 {
-    
+    ActiveRenderScale = DesiredRenderScale.load(std::memory_order_relaxed);
 }
 
 void DekoRenderer::DrawScanline_BGOBJ(u32 line)
@@ -1843,6 +1860,9 @@ void DekoRenderer::FlushBGDraw(u32 curline, u32 bgmask)
 
 void DekoRenderer::ComposeBGOBJ()
 {
+    int scale = ActiveRenderScale;
+    FramebufferScale[GPU::FrontBuffer ^ 1] = scale;
+
     dk::ImageView colorTarget{FinalFramebuffers[GPU::FrontBuffer^1][CurUnit->Num == UnitAIsTop]};
     dk::Shader* shader;
     bool capture = CurUnit->Num == 0 && CaptureLatch && !(CaptureCnt & (1<<24));
@@ -1854,6 +1874,16 @@ void DekoRenderer::ComposeBGOBJ()
         dkMakeTextureHandle(descriptorOffset_DirectBitmap + CurUnit->Num, 0),
         dkMakeTextureHandle(descriptorOffset_OBJWindow + CurUnit->Num, 0)
     });
+
+    if (scale > 1)
+    {
+        DkViewport vp = {0.f, 0.f, 256.f * scale, 192.f * scale, 0.f, 1.f};
+        EmuCmdBuf.setViewports(0, {vp, vp});
+        EmuCmdBuf.bindTextures(DkStage_Fragment, 8,
+        {
+            dkMakeTextureHandle(descriptorOffset_3DFramebufferHiRes, 0)
+        });
+    }
 
     EmuCmdBuf.bindUniformBuffer(DkStage_Fragment, 0, Gfx::DataHeap->GpuAddr(ComposeUniformMemory), ComposeUniformSize);
     EmuCmdBuf.pushConstants(Gfx::DataHeap->GpuAddr(ComposeUniformMemory), ComposeUniformSize,
@@ -1895,7 +1925,12 @@ void DekoRenderer::ComposeBGOBJ()
         dispmode &= (CurUnit->Num ? 0x1 : 0x3);
         bool showDirectBitmap = dispmode != 1 || (CurUnit->DispCnt & (1<<7)) || region.ForceBlank;
 
-        if (capture)
+        if (scale > 1)
+        {
+            EmuCmdBuf.bindRenderTargets({&colorTarget});
+            shader = showDirectBitmap ? &ShaderComposeBGOBJDirectBitmapOnlyHiRes : &ShaderComposeBGOBJHiRes;
+        }
+        else if (capture)
         {
             dk::ImageView bgobj{BGOBJTexture};
             EmuCmdBuf.bindRenderTargets({&colorTarget, &bgobj});
@@ -1908,7 +1943,7 @@ void DekoRenderer::ComposeBGOBJ()
         }
         EmuCmdBuf.bindShaders(DkStageFlag_GraphicsMask, {&ShaderFullscreenQuad, shader});
 
-        DkScissor scissor = {0, firstLine, 256, region.LinesCount};
+        DkScissor scissor = {0, firstLine * (u32)scale, 256u * (u32)scale, region.LinesCount * (u32)scale};
         EmuCmdBuf.setScissors(0, {scissor, scissor});
         //printf("compositing region %d %d\n", firstLine, region.LinesCount);
 
@@ -1921,6 +1956,7 @@ void DekoRenderer::ComposeBGOBJ()
 
         ComposeUniform& composeUniform = ComposeUniforms[CurUnit->Num];
         int textureHandleIdx[4];
+        u32 hiRes3DMask = 0;
 
         for (int i = 0; i < 4; i++)
         {
@@ -1948,6 +1984,8 @@ void DekoRenderer::ComposeBGOBJ()
             else if (bgOrder[i] == 0 && CurUnit->Num == 0 && region.DispCnt & (1<<3))
             {
                 textureHandleIdx[i] = descriptorOffset_3DFramebuffer;
+                if (scale > 1)
+                    hiRes3DMask |= (1u << i);
             }
             else
             {
@@ -1983,6 +2021,10 @@ void DekoRenderer::ComposeBGOBJ()
         composeUniform.EVA = region.EVA;
         composeUniform.EVB = region.EVB;
         composeUniform.EVY = region.EVY;
+        composeUniform.InvScale = 1.0f / (float)scale;
+        composeUniform.HiRes3DMask = hiRes3DMask;
+        composeUniform._padScale0 = 0;
+        composeUniform._padScale1 = 0;
         EmuCmdBuf.pushConstants(Gfx::DataHeap->GpuAddr(ComposeUniformMemory), ComposeUniformSize,
             0, sizeof(ComposeUniform)-sizeof(composeUniform.Window),
             &composeUniform);
@@ -1992,6 +2034,28 @@ void DekoRenderer::ComposeBGOBJ()
         firstLine += region.LinesCount;
     }
     assert(firstLine == 192);
+
+    if (scale > 1)
+    {
+        DkViewport vp256 = {0.f, 0.f, 256.f, 192.f, 0.f, 1.f};
+        EmuCmdBuf.setViewports(0, {vp256, vp256});
+
+        if (capture)
+        {
+            dk::ImageView bgobj{BGOBJTexture};
+            EmuCmdBuf.bindRenderTargets({nullptr, &bgobj});
+            EmuCmdBuf.bindShaders(DkStageFlag_GraphicsMask, {&ShaderFullscreenQuad, &ShaderComposeBGOBJ});
+            DkScissor sc256 = {0, 0, 256, 192};
+            EmuCmdBuf.setScissors(0, {sc256, sc256});
+            ComposeUniform& composeUniform = ComposeUniforms[CurUnit->Num];
+            composeUniform.InvScale = 1.0f;
+            composeUniform.HiRes3DMask = 0;
+            EmuCmdBuf.pushConstants(Gfx::DataHeap->GpuAddr(ComposeUniformMemory), ComposeUniformSize,
+                0, sizeof(ComposeUniform)-sizeof(composeUniform.Window),
+                &composeUniform);
+            EmuCmdBuf.draw(DkPrimitive_TriangleStrip, 4, 1, 0, 0);
+        }
+    }
 
     ComposeRegions[CurUnit->Num].clear();
 

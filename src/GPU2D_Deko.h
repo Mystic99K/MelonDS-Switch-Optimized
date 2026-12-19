@@ -2,6 +2,8 @@
 
 #include <deko3d.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <vector>
 
 #include "frontend/switch/GpuMemHeap.h"
@@ -32,6 +34,23 @@ public:
     {
         return _3DFramebuffer;
     }
+    dk::Image& Get3DFramebufferHiRes()
+    {
+        return _3DFramebufferHiRes;
+    }
+
+    void SetRenderScale(int scale)
+    {
+        DesiredRenderScale.store(std::clamp(scale, 1, 4), std::memory_order_relaxed);
+    }
+    int GetActiveRenderScale() const
+    {
+        return ActiveRenderScale;
+    }
+    int GetFramebufferScale(u32 front) const
+    {
+        return FramebufferScale[front & 1];
+    }
 
     dk::Fence FramebufferReady[2] = {};
     dk::Fence FramebufferPresented[2] = {};
@@ -43,6 +62,13 @@ private:
 
     dk::Image _3DFramebuffer;
     GpuMemHeap::Allocation _3DFramebufferMemory;
+
+    dk::Image _3DFramebufferHiRes;
+    GpuMemHeap::Allocation _3DFramebufferHiResMemory;
+
+    std::atomic<int> DesiredRenderScale{1};
+    int ActiveRenderScale = 1;
+    int FramebufferScale[2] = {1, 1};
 
     dk::Image BGOBJTexture;
     GpuMemHeap::Allocation BGOBJTextureMemory;
@@ -89,6 +115,7 @@ private:
         descriptorOffset_Palettes = descriptorOffset_VRAM16+textureVRAM_Count,
         descriptorOffset_DirectBitmap = descriptorOffset_Palettes+2,
         descriptorOffset_3DFramebuffer = descriptorOffset_DirectBitmap+2,
+        descriptorOffset_3DFramebufferHiRes,
         descriptorOffset_DisabledBG,
         descriptorOffset_MosaicTable,
         descriptorOffset_OBJWindow,
@@ -127,6 +154,9 @@ private:
     dk::Shader ShaderComposeBGOBJ;
     dk::Shader ShaderComposeBGOBJDirectBitmapOnly;
     dk::Shader ShaderComposeBGOBJShowBitmap;
+    dk::Shader ShaderComposeBGOBJHiRes;
+    dk::Shader ShaderComposeBGOBJDirectBitmapOnlyHiRes;
+    dk::Shader ShaderComposeBGOBJShowBitmapHiRes;
     dk::Shader ShaderOBJRegular;
     dk::Shader ShaderOBJAffine;
     dk::Shader ShaderOBJ4bpp;
@@ -165,6 +195,9 @@ private:
         u32 BlendCnt, StandardColorEffect;
         u32 EVA, EVB, EVY;
         u32 BGNumMask[4];
+        float InvScale;
+        u32 HiRes3DMask;
+        u32 _padScale0, _padScale1;
         u32 Window[192*4];
     };
     const u32 ComposeUniformSize = (sizeof(ComposeUniform) + DK_UNIFORM_BUF_ALIGNMENT - 1) & ~(DK_UNIFORM_BUF_ALIGNMENT - 1);

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>High-performance Nintendo DS / DSi emulator for Nintendo Switch (HOS 19/20/21+)</strong><br>
-  AArch64 JIT Direct Block Linking &bull; 3-Core Async Pipeline &bull; Hardware <code>deko3d</code> GPU &bull; Touch UI &bull; Dark Mode
+  AArch64 JIT Direct Block Linking &bull; 3-Core Async Pipeline &bull; Hardware <code>deko3d</code> 1x–4x 3D GPU &bull; Touch UI &bull; Dark Mode
 </p>
 
 <p align="center">
@@ -75,7 +75,7 @@ Full touchscreen support across all menus, sliders, scrollable lists, and modal 
 - **Core 0 — UI, Presentation & Audio:** `Gfx` (`deko3d` PresentQueue), Touch UI, HUD, `AudioThread`, and lock-free **`AsyncSPU`** sample mixing (`SpuWait < 0.5 µs`).
 - **Core 1 — Dedicated Emulation (`EmuThread`):** ARM9 & ARM7 AArch64 JIT, DMA, Timers, and event scheduler, completely decoupled from VSync/Present stalls.
 - **Core 2 — Lock-Free `AsyncGPU3D` Geometry Engine:** Dedicated SPSC ring buffer draining GXFIFO geometry commands in parallel with ARM9/ARM7 execution.
-- **Tegra X1 Maxwell GPU (`deko3d`):** Hardware-accelerated 2D compositing, 3D compute rasterizer, and **GPU Super Resolution** (3 zero-CPU-overhead Maxwell fragment shaders: **Sharp Bilinear**, **CAS / FSR Sharpen**, and **Edge-Directed xBR**).
+- **Tegra X1 Maxwell GPU (`deko3d`):** Hardware-accelerated 2D compositing, **Native 1x / 2x / 3x / 4x Internal 3D Render Resolution (`256×192` up to `1024×768`)** powered by the Maxwell hardware graphics pipeline, and companion **Screen Upscaler** fragment shaders (**Sharp Bilinear**, **CAS / FSR Sharpen**, and **Edge-Directed xBR**).
 
 ### Low-Level & AArch64 JIT Optimizations
 - **Direct Block-to-Block Linking (`B targetBlock`):** Cycle-exact inline timestamp/target checks with 1-cycle direct AArch64 branches for unconditional, conditional, and sequential fallthrough exits, with automatic link patching and icache unlinking.
@@ -99,7 +99,8 @@ Full touchscreen support across all menus, sliders, scrollable lists, and modal 
 | **Turbo / Fast-Forward** | **Input Settings → Turbo** (selectable button, `Hold`/`Toggle`, `1.5x`–`Unlimited`) |
 | **Rapid Fire** | **Input Settings → Rapid Fire** (hold selectable modifier + any DS button at `30`/`15`/`10 Hz`) |
 | **Quick Save / Quick Load** | **`L + R + ZL`** (Save Slot 1) / **`L + R + ZR`** (Load Slot 1) with toast notification |
-| **GPU Super Resolution** | **`L + R + X`** or **Display Settings → Super Resolution** (`Off`, `Sharp Bilinear`, `CAS / FSR Sharpen`, `Edge-Directed (xBR)`) |
+| **Internal 3D Render Resolution** | **`L + R + X`** or **Display Settings → Render Resolution** (`1x Native 256×192`, `2x 512×384`, `3x 768×576`, `4x 1024×768`) |
+| **Screen Upscaler** | **Display Settings → Screen Upscaler** (`Off`, `Sharp Bilinear`, `CAS / FSR Sharpen`, `Edge-Directed (xBR)`) |
 | **Quick Screen Swap** | **`L + R + Y`** |
 | **Pause Menu** | **`L + R`** (or configured pause combo) |
 

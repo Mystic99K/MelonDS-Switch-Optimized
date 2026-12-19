@@ -2,6 +2,7 @@
 
 #cmakedefine ShowBitmap
 #cmakedefine ComposeBGOBJ
+#cmakedefine HiRes3D
 
 layout (binding = 0) uniform usampler2D BGLayer0;
 layout (binding = 1) uniform usampler2D BGLayer1;
@@ -15,6 +16,7 @@ layout (binding = 5) uniform usamplerBuffer Palette;
 layout (binding = 6) uniform usampler2D DirectBitmap;
 
 layout (binding = 7) uniform usampler2D OBJWindow;
+layout (binding = 8) uniform sampler2D HiRes3DLayer;
 
 layout (location = 0) out vec4 FinalColor;
 layout (location = 1) out uint DisplayCapture;
@@ -27,6 +29,10 @@ layout (std140, binding = 0) uniform ComposeUniform
     uint EVA, EVB, EVY;
 
     uint BGNumMask0, BGNumMask1, BGNumMask2, BGNumMask3;
+    float InvScale;
+    uint HiRes3DMask;
+    uint _padScale0;
+    uint _padScale1;
     uvec4 Window[192];
 };
 
@@ -92,7 +98,12 @@ void PalettisePixel(uint indexed, out uint rb, out uint g)
 
 void main()
 {
+#ifdef HiRes3D
+    ivec2 posHiRes = ivec2(gl_FragCoord.xy);
+    ivec2 position = ivec2(gl_FragCoord.xy * InvScale);
+#else
     ivec2 position = ivec2(gl_FragCoord.xy);
+#endif
     uint finalColorRB, finalColorG;
 #ifdef ComposeBGOBJ
     // find out the two top most layers
@@ -109,10 +120,30 @@ void main()
     if (uint(position.x) >= (window.w & 0xFFFFU) && uint(position.x) < (window.w >> 16))
         winAttr = window.y;
 
+#ifdef HiRes3D
+    uint packed3d = 0U;
+    if (HiRes3DMask != 0U)
+    {
+        vec4 c3d = texelFetch(HiRes3DLayer, posHiRes, 0);
+        uint a3d = uint(round(c3d.a * 31.0));
+        if (a3d != 0U)
+        {
+            uint r3d = uint(round(c3d.r * 63.0));
+            uint g3d = uint(round(c3d.g * 63.0));
+            uint b3d = uint(round(c3d.b * 63.0));
+            packed3d = r3d | (g3d << 8) | (b3d << 16) | (a3d << 24) | 0x40000000U;
+        }
+    }
+    uint bgLayer0 = ((HiRes3DMask & (1U << 0)) != 0U) ? packed3d : texelFetch(BGLayer0, position, 0).r;
+    uint bgLayer1 = ((HiRes3DMask & (1U << 1)) != 0U) ? packed3d : texelFetch(BGLayer1, position, 0).r;
+    uint bgLayer2 = ((HiRes3DMask & (1U << 2)) != 0U) ? packed3d : texelFetch(BGLayer2, position, 0).r;
+    uint bgLayer3 = ((HiRes3DMask & (1U << 3)) != 0U) ? packed3d : texelFetch(BGLayer3, position, 0).r;
+#else
     uint bgLayer0 = texelFetch(BGLayer0, position, 0).r;
     uint bgLayer1 = texelFetch(BGLayer1, position, 0).r;
     uint bgLayer2 = texelFetch(BGLayer2, position, 0).r;
     uint bgLayer3 = texelFetch(BGLayer3, position, 0).r;
+#endif
 
     uint spriteLayer = texelFetch(SpriteLayer, position, 0).r;
 

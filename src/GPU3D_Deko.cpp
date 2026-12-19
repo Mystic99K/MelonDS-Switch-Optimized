@@ -92,6 +92,22 @@ bool DekoRenderer::Init()
     Gfx::LoadShader("romfs:/shaders/FinalPassEdgeAA.dksh", ShaderFinalPass[5]);
     Gfx::LoadShader("romfs:/shaders/FinalPassFogAA.dksh", ShaderFinalPass[6]);
     Gfx::LoadShader("romfs:/shaders/FinalPassEdgeFogAA.dksh", ShaderFinalPass[7]);
+    Gfx::LoadShader("romfs:/shaders/GPU3D_HiRes_vsh.dksh", ShaderHiResVsh);
+    Gfx::LoadShader("romfs:/shaders/GPU3D_HiRes_fsh.dksh", ShaderHiResFsh);
+
+    {
+        dk::ImageLayout depthLayout;
+        dk::ImageLayoutMaker{Gfx::Device}
+            .setDimensions(1024, 768)
+            .setFlags(DkImageFlags_UsageRender)
+            .setFormat(DkImageFormat_Z24S8)
+            .initialize(depthLayout);
+        _3DDepthStencilHiResMemory = Gfx::TextureHeap->Alloc(depthLayout.getSize(), depthLayout.getAlignment());
+        _3DDepthStencilHiRes.initialize(depthLayout, Gfx::TextureHeap->MemBlock, _3DDepthStencilHiResMemory.Offset);
+
+        for (int i = 0; i < 2; i++)
+            HiResVertexMemory[i] = Gfx::DataHeap->Alloc(sizeof(HiResVertex) * MaxHiResVertices, 16);
+    }
 
     {
         ImageDescriptors = Gfx::DataHeap->Alloc(sizeof(dk::ImageDescriptor)*descriptorOffset_Count, DK_IMAGE_DESCRIPTOR_ALIGNMENT);
@@ -843,6 +859,8 @@ void DekoRenderer::RenderFrame()
     bool textureChanged = GPU::MakeVRAMFlat_TextureCoherent(textureDirty);
     bool texPalChanged = GPU::MakeVRAMFlat_TexPalCoherent(texPalDirty);
 
+    int scale = ((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->GetActiveRenderScale();
+
     if (textureChanged || texPalChanged)
     {
         //printf("check invalidation %d\n", TexCache.size());
@@ -899,8 +917,15 @@ void DekoRenderer::RenderFrame()
             it = TexCache.erase(it);
         }
     }
-    else if (RenderFrameIdentical)
+    else if (RenderFrameIdentical && scale == LastRenderScale)
     {
+        return;
+    }
+    LastRenderScale = scale;
+
+    if (scale > 1)
+    {
+        RenderFrameHiRes(scale);
         return;
     }
 
@@ -1437,6 +1462,321 @@ void DekoRenderer::RenderFrame()
         }
         printf("\n");
     }*/
+}
+
+void DekoRenderer::RenderFrameHiRes(int scale)
+{
+    u32 curSlice = CmdMem.Begin(EmuCmdBuf);
+
+    struct HiResBatch
+    {
+        u32 FirstVertex;
+        u32 VertexCount;
+        s16 Texture;
+        s16 Sampler;
+        bool Translucent;
+        bool DepthWrite;
+        bool DepthEqual;
+        bool IsShadowMask;
+        bool IsShadow;
+        u8 PolyID;
+    };
+
+    std::vector<HiResBatch> batches;
+    batches.reserve(256);
+
+    HiResVertex* vtxBuf = Gfx::DataHeap->CpuAddr<HiResVertex>(HiResVertexMemory[curSlice]);
+    u32 vtxCount = 0;
+
+    bool enableTextureMaps = (RenderDispCnt & (1 << 0)) != 0;
+    bool highlightMode = (RenderDispCnt & (1 << 1)) != 0;
+    bool alphaBlendEnabled = (RenderDispCnt & (1 << 3)) != 0;
+
+    s32 xScroll = (RenderXPos & 0x100) ? (s32)(RenderXPos | 0xFFFFFE00) : (s32)RenderXPos;
+
+    for (int i = 0; i < RenderNumPolygons; i++)
+    {
+        Polygon* polygon = RenderPolygonRAM[i];
+        u32 nverts = polygon->NumVertices;
+        if (nverts < 3)
+            continue;
+
+        u32 triVerts = (nverts - 2) * 3;
+        if (vtxCount + triVerts > MaxHiResVertices)
+            break;
+
+        s16 texDesc = -1;
+        s16 samplerIdx = 0;
+        float invTexW = 1.0f;
+        float invTexH = 1.0f;
+        float texLayer = 0.0f;
+        bool useTex = false;
+
+        if (enableTextureMaps && ((polygon->TexParam >> 26) & 0x7))
+        {
+            TexCacheEntry& texEntry = GetTexture(polygon->TexParam, polygon->TexPalette);
+            bool wrapS = (polygon->TexParam >> 16) & 1;
+            bool wrapT = (polygon->TexParam >> 17) & 1;
+            bool mirrorS = (polygon->TexParam >> 18) & 1;
+            bool mirrorT = (polygon->TexParam >> 19) & 1;
+            samplerIdx = (wrapS ? (mirrorS ? 2 : 1) : 0) + (wrapT ? (mirrorT ? 2 : 1) : 0) * 3;
+            texDesc = (s16)texEntry.DescriptorIdx;
+            texLayer = (float)texEntry.Texture.LayerIdx;
+            invTexW = 1.0f / (float)TextureWidth(polygon->TexParam);
+            invTexH = 1.0f / (float)TextureHeight(polygon->TexParam);
+            useTex = true;
+        }
+
+        u32 blendMode = (polygon->Attr >> 4) & 0x3;
+        u32 flags = blendMode
+            | (useTex ? 16u : 0u)
+            | ((polygon->Attr & (1u << 15)) ? 32u : 0u)
+            | (highlightMode ? 64u : 0u);
+
+        bool translucent = polygon->Translucent;
+        bool depthWrite = !translucent || ((polygon->Attr & (1u << 11)) != 0);
+        bool depthEqual = (polygon->Attr & (1u << 14)) != 0;
+        bool isShadowMask = polygon->IsShadowMask;
+        bool isShadow = polygon->IsShadow;
+        u8 polyID = (u8)((polygon->Attr >> 24) & 0x3F);
+
+        if (batches.empty()
+            || batches.back().Texture != texDesc
+            || batches.back().Sampler != samplerIdx
+            || batches.back().Translucent != translucent
+            || batches.back().DepthWrite != depthWrite
+            || batches.back().DepthEqual != depthEqual
+            || batches.back().IsShadowMask != isShadowMask
+            || batches.back().IsShadow != isShadow
+            || batches.back().PolyID != polyID)
+        {
+            batches.push_back(HiResBatch{
+                vtxCount, 0, texDesc, samplerIdx,
+                translucent, depthWrite, depthEqual,
+                isShadowMask, isShadow, polyID
+            });
+        }
+
+        float polyAlpha = (float)((polygon->Attr >> 16) & 0x1F);
+
+        auto emitVertex = [&](u32 v)
+        {
+            Vertex* vtx = polygon->Vertices[v];
+            float sx = (vtx->HiresPosition[0] / 16.0f) - (float)xScroll;
+            float sy = (vtx->HiresPosition[1] / 16.0f);
+            float ndcX = (sx / 256.0f) * 2.0f - 1.0f;
+            float ndcY = 1.0f - (sy / 192.0f) * 2.0f;
+            float ndcZ = (float)polygon->FinalZ[v] / 16777215.0f;
+            float w = (float)std::max<s32>(polygon->FinalW[v], 1);
+
+            HiResVertex& out = vtxBuf[vtxCount++];
+            out.Pos[0] = ndcX * w;
+            out.Pos[1] = ndcY * w;
+            out.Pos[2] = ndcZ * w;
+            out.Pos[3] = w;
+            out.UV[0] = vtx->TexCoords[0] * (1.0f / 16.0f) * invTexW;
+            out.UV[1] = vtx->TexCoords[1] * (1.0f / 16.0f) * invTexH;
+            out.UV[2] = texLayer;
+            out.Color[0] = (float)(vtx->FinalColor[0] >> 3);
+            out.Color[1] = (float)(vtx->FinalColor[1] >> 3);
+            out.Color[2] = (float)(vtx->FinalColor[2] >> 3);
+            out.Color[3] = polyAlpha;
+            out.Flags = flags;
+        };
+
+        for (u32 k = 1; k + 1 < nverts; k++)
+        {
+            emitVertex(0);
+            emitVertex(k);
+            emitVertex(k + 1);
+        }
+
+        batches.back().VertexCount += triVerts;
+    }
+
+    EmuCmdBuf.barrier(DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+
+    MetaUniform meta = {};
+    meta.DispCnt = RenderDispCnt;
+    meta.NumPolygons = RenderNumPolygons;
+    meta.AlphaRef = RenderAlphaRef;
+    {
+        u32 r = (RenderClearAttr1 << 1) & 0x3E; if (r) r++;
+        u32 g = (RenderClearAttr1 >> 4) & 0x3E; if (g) g++;
+        u32 b = (RenderClearAttr1 >> 9) & 0x3E; if (b) b++;
+        u32 a = (RenderClearAttr1 >> 16) & 0x1F;
+        meta.ClearColor = r | (g << 8) | (b << 16) | (a << 24);
+        meta.ClearDepth = ((RenderClearAttr2 & 0x7FFF) * 0x200) + 0x1FF;
+        meta.ClearAttr = RenderClearAttr1 & 0x3F008000;
+    }
+    for (u32 i = 0; i < 32; i++)
+    {
+        u32 color = RenderToonTable[i];
+        u32 r = (color << 1) & 0x3E;
+        u32 g = (color >> 4) & 0x3E;
+        u32 b = (color >> 9) & 0x3E;
+        if (r) r++;
+        if (g) g++;
+        if (b) b++;
+        meta.ToonTable[i * 4 + 0] = r | (g << 8) | (b << 16);
+    }
+    for (u32 i = 0; i < 34; i++)
+    {
+        meta.ToonTable[i * 4 + 1] = RenderFogDensityTable[i];
+    }
+    for (u32 i = 0; i < 8; i++)
+    {
+        u32 color = RenderEdgeTable[i];
+        u32 r = (color << 1) & 0x3E;
+        u32 g = (color >> 4) & 0x3E;
+        u32 b = (color >> 9) & 0x3E;
+        if (r) r++;
+        if (g) g++;
+        if (b) b++;
+        meta.ToonTable[i * 4 + 2] = r | (g << 8) | (b << 16);
+    }
+    meta.FogOffset = RenderFogOffset;
+    meta.FogShift = RenderFogShift;
+    {
+        u32 fogR = (RenderFogColor << 1) & 0x3E; if (fogR) fogR++;
+        u32 fogG = (RenderFogColor >> 4) & 0x3E; if (fogG) fogG++;
+        u32 fogB = (RenderFogColor >> 9) & 0x3E; if (fogB) fogB++;
+        u32 fogA = (RenderFogColor >> 16) & 0x1F;
+        meta.FogColor = fogR | (fogG << 8) | (fogB << 16) | (fogA << 24);
+    }
+    meta.XScroll = RenderXPos;
+
+    DkGpuAddr gpuAddrMetaUniform = Gfx::DataHeap->GpuAddr(MetaUniformMemory);
+    EmuCmdBuf.bindUniformBuffer(DkStage_Fragment, 0, gpuAddrMetaUniform, MetaUniformSize);
+    EmuCmdBuf.pushConstants(gpuAddrMetaUniform, MetaUniformSize, 0, sizeof(MetaUniform), &meta);
+
+    dk::ImageView colorTarget{((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->Get3DFramebufferHiRes()};
+    dk::ImageView depthTarget{_3DDepthStencilHiRes};
+    EmuCmdBuf.bindRenderTargets({&colorTarget}, &depthTarget);
+
+    DkViewport vp = {0.f, 0.f, 256.f * scale, 192.f * scale, 0.f, 1.f};
+    DkScissor sc = {0, 0, 256u * (u32)scale, 192u * (u32)scale};
+    EmuCmdBuf.setViewports(0, {vp});
+    EmuCmdBuf.setScissors(0, {sc});
+
+    {
+        u32 clearR = (RenderClearAttr1 << 1) & 0x3E; if (clearR) clearR++;
+        u32 clearG = (RenderClearAttr1 >> 4) & 0x3E; if (clearG) clearG++;
+        u32 clearB = (RenderClearAttr1 >> 9) & 0x3E; if (clearB) clearB++;
+        u32 clearA = (RenderClearAttr1 >> 16) & 0x1F;
+        EmuCmdBuf.clearColor(0, DkColorMask_RGBA,
+            (float)clearR / 63.0f, (float)clearG / 63.0f,
+            (float)clearB / 63.0f, (float)clearA / 31.0f);
+        float clearDepthF = (float)(((RenderClearAttr2 & 0x7FFF) * 0x200) + 0x1FF) / 16777215.0f;
+        EmuCmdBuf.clearDepthStencil(true, clearDepthF, 0xFF, 0);
+    }
+
+    if (!batches.empty())
+    {
+        EmuCmdBuf.bindImageDescriptorSet(Gfx::DataHeap->GpuAddr(ImageDescriptors), descriptorOffset_Count);
+        EmuCmdBuf.bindSamplerDescriptorSet(Gfx::DataHeap->GpuAddr(SamplerDescriptors), 9);
+        EmuCmdBuf.bindShaders(DkStageFlag_GraphicsMask, {&ShaderHiResVsh, &ShaderHiResFsh});
+
+        EmuCmdBuf.bindVtxBuffer(0, Gfx::DataHeap->GpuAddr(HiResVertexMemory[curSlice]), vtxCount * sizeof(HiResVertex));
+        EmuCmdBuf.bindVtxBufferState({{sizeof(HiResVertex), 0}});
+        EmuCmdBuf.bindVtxAttribState({
+            DkVtxAttribState{0, 0, offsetof(HiResVertex, Pos), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(HiResVertex, UV), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(HiResVertex, Color), DkVtxAttribSize_4x32, DkVtxAttribType_Float, 0},
+            DkVtxAttribState{0, 0, offsetof(HiResVertex, Flags), DkVtxAttribSize_1x32, DkVtxAttribType_Uint, 0},
+        });
+        EmuCmdBuf.bindRasterizerState(dk::RasterizerState{}.setCullMode(DkFace_None));
+
+        s16 prevTexture = -1;
+        s16 prevSampler = -1;
+
+        for (const HiResBatch& batch : batches)
+        {
+            if (batch.Texture >= 0 && (batch.Texture != prevTexture || batch.Sampler != prevSampler))
+            {
+                EmuCmdBuf.bindTextures(DkStage_Fragment, 0,
+                {
+                    dkMakeTextureHandle(descriptorOffset_TexcacheStart + batch.Texture, batch.Sampler)
+                });
+                prevTexture = batch.Texture;
+                prevSampler = batch.Sampler;
+            }
+
+            if (batch.IsShadowMask)
+            {
+                EmuCmdBuf.bindColorWriteState(dk::ColorWriteState{}.setMask(0, 0));
+                EmuCmdBuf.bindColorState(dk::ColorState{});
+                EmuCmdBuf.bindDepthStencilState(dk::DepthStencilState{}
+                    .setDepthTestEnable(true)
+                    .setDepthWriteEnable(false)
+                    .setDepthCompareOp(DkCompareOp_Less)
+                    .setStencilTestEnable(true)
+                    .setStencilFrontCompareOp(DkCompareOp_Always)
+                    .setStencilFrontFailOp(DkStencilOp_Keep)
+                    .setStencilFrontDepthFailOp(DkStencilOp_Replace)
+                    .setStencilFrontPassOp(DkStencilOp_Keep)
+                    .setStencilBackCompareOp(DkCompareOp_Always)
+                    .setStencilBackFailOp(DkStencilOp_Keep)
+                    .setStencilBackDepthFailOp(DkStencilOp_Replace)
+                    .setStencilBackPassOp(DkStencilOp_Keep));
+                EmuCmdBuf.setStencil(DkFace_FrontAndBack, 0xFF, 0x80, 0x80);
+            }
+            else
+            {
+                EmuCmdBuf.bindColorWriteState(dk::ColorWriteState{});
+                if (batch.Translucent && alphaBlendEnabled)
+                {
+                    EmuCmdBuf.bindColorState(dk::ColorState{}.setBlendEnable(0, true));
+                    EmuCmdBuf.bindBlendStates(0, {dk::BlendState{}
+                        .setFactors(DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha,
+                                    DkBlendFactor_One, DkBlendFactor_One)
+                        .setOps(DkBlendOp_Add, DkBlendOp_Max)});
+                }
+                else
+                {
+                    EmuCmdBuf.bindColorState(dk::ColorState{});
+                }
+
+                dk::DepthStencilState dsState;
+                dsState.setDepthTestEnable(true)
+                    .setDepthWriteEnable(batch.DepthWrite)
+                    .setDepthCompareOp(batch.DepthEqual ? DkCompareOp_Equal : DkCompareOp_Less);
+                if (batch.IsShadow)
+                {
+                    dsState.setStencilTestEnable(true)
+                        .setStencilFrontCompareOp(DkCompareOp_Equal)
+                        .setStencilFrontFailOp(DkStencilOp_Keep)
+                        .setStencilFrontDepthFailOp(DkStencilOp_Keep)
+                        .setStencilFrontPassOp(DkStencilOp_Zero)
+                        .setStencilBackCompareOp(DkCompareOp_Equal)
+                        .setStencilBackFailOp(DkStencilOp_Keep)
+                        .setStencilBackDepthFailOp(DkStencilOp_Keep)
+                        .setStencilBackPassOp(DkStencilOp_Zero);
+                    EmuCmdBuf.setStencil(DkFace_FrontAndBack, 0x80, 0x80, 0x80);
+                }
+                EmuCmdBuf.bindDepthStencilState(dsState);
+            }
+
+            EmuCmdBuf.draw(DkPrimitive_Triangles, batch.VertexCount, 1, batch.FirstVertex, 0);
+        }
+
+        EmuCmdBuf.bindColorState(dk::ColorState{});
+        EmuCmdBuf.bindColorWriteState(dk::ColorWriteState{});
+        EmuCmdBuf.bindDepthStencilState(dk::DepthStencilState{});
+        EmuCmdBuf.bindRasterizerState(dk::RasterizerState{});
+    }
+
+    DkViewport vp256 = {0.f, 0.f, 256.f, 192.f, 0.f, 1.f};
+    EmuCmdBuf.setViewports(0, {vp256});
+    EmuCmdBuf.barrier(DkBarrier_Fragments, DkInvalidateFlags_Image);
+
+    {
+        PerfStats::ScopedTimer dekoTimer(PerfStats::Metric::GpuDekoSubmit);
+        DkCmdList cmdlist = CmdMem.End(EmuCmdBuf);
+        EmuQueue.submitCommands(cmdlist);
+        EmuQueue.flush();
+    }
+    UploadBuf.LastFlushBuffer = 0;
 }
 
 void DekoRenderer::RestartFrame()
