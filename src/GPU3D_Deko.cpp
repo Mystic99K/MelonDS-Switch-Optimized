@@ -1762,8 +1762,8 @@ void DekoRenderer::RenderFrameHiRes(int scale)
 
         EmuCmdBuf.bindColorState(dk::ColorState{});
         EmuCmdBuf.bindColorWriteState(dk::ColorWriteState{});
-        EmuCmdBuf.bindDepthStencilState(dk::DepthStencilState{});
-        EmuCmdBuf.bindRasterizerState(dk::RasterizerState{});
+        EmuCmdBuf.bindDepthStencilState(dk::DepthStencilState{}.setDepthTestEnable(false).setDepthWriteEnable(false).setStencilTestEnable(false));
+        EmuCmdBuf.bindRasterizerState(dk::RasterizerState{}.setCullMode(DkFace_None));
     }
 
     DkViewport vp256 = {0.f, 0.f, 256.f, 192.f, 0.f, 1.f};

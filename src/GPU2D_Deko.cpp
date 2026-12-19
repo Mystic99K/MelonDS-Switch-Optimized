@@ -261,6 +261,8 @@ void DekoRenderer::OpenCmdBuf()
         EmuCmdBuf.bindSamplerDescriptorSet(Gfx::DataHeap->GpuAddr(SamplerDescriptors), 1);
         EmuCmdBuf.bindImageDescriptorSet(Gfx::DataHeap->GpuAddr(ImageDescriptors), descriptorOffset_Count);
         EmuCmdBuf.bindColorWriteState(dk::ColorWriteState{});
+        EmuCmdBuf.bindRasterizerState(dk::RasterizerState{}.setCullMode(DkFace_None));
+        EmuCmdBuf.bindColorState(dk::ColorState{});
         CmdBufOpen = true;
     }
 }
@@ -1867,6 +1869,8 @@ void DekoRenderer::ComposeBGOBJ()
     dk::Shader* shader;
     bool capture = CurUnit->Num == 0 && CaptureLatch && !(CaptureCnt & (1<<24));
     EmuCmdBuf.bindVtxAttribState({});
+    EmuCmdBuf.bindDepthStencilState(dk::DepthStencilState{}.setDepthTestEnable(false).setDepthWriteEnable(false).setStencilTestEnable(false));
+    EmuCmdBuf.bindRasterizerState(dk::RasterizerState{}.setCullMode(DkFace_None));
 
     EmuCmdBuf.bindTextures(DkStage_Fragment, 5,
     {
