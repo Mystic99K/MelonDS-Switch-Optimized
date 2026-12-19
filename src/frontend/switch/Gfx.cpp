@@ -72,6 +72,7 @@ u32 CurClientVertex = 0;
 u32 CurClientIndex = 0;
 
 u32 CurSampler = 0;
+int CurScreenShader = 0;
 
 enum
 {
@@ -86,6 +87,7 @@ struct DrawCall
 {
     u32 Dirty;
     u32 TextureIdx, Sampler;
+    int ShaderMode;
     u32 Count;
     DkScissor Scissor;
     dk::Fence* Fence;
@@ -100,6 +102,7 @@ GpuMemHeap::Allocation TextureStagingBuffer[2];
 u32 TextureStagingBufferOffset;
 
 dk::Shader VertexShader, FragmentShader;
+dk::Shader SRFragmentShaders[3];
 
 NWindow* Window;
 
@@ -573,6 +576,9 @@ void Init()
 
     LoadShader("romfs:/shaders/Default_vsh.dksh", VertexShader);
     LoadShader("romfs:/shaders/Default_fsh.dksh", FragmentShader);
+    LoadShader("romfs:/shaders/SR_SharpBilinear_fsh.dksh", SRFragmentShaders[0]);
+    LoadShader("romfs:/shaders/SR_CAS_fsh.dksh", SRFragmentShaders[1]);
+    LoadShader("romfs:/shaders/SR_EdgeXBR_fsh.dksh", SRFragmentShaders[2]);
 
     for (int i = 0; i < 2; i++)
     {
@@ -807,6 +813,7 @@ void EndFrame(Color clearColor, int rotation)
     }
 
     u32 indexBufferOffset = 0;
+    int boundShaderMode = -1;
 
     for (u32 i = 0; i < DrawCalls.size(); i++)
     {
@@ -851,9 +858,13 @@ void EndFrame(Color clearColor, int rotation)
                 PresentCmdBuf.bindTextures(DkStage_Fragment, 0,
                     dkMakeTextureHandle(Textures[drawCall.TextureIdx].ImageDescriptorIdx, drawCall.Sampler));
             }
-            if (drawCall.Dirty & drawCallDirty_Shader)
+            if (boundShaderMode != drawCall.ShaderMode)
             {
-                PresentCmdBuf.bindShaders(DkStageFlag_GraphicsMask, {&VertexShader, &FragmentShader});
+                dk::Shader* frag = (drawCall.ShaderMode > 0 && drawCall.ShaderMode <= 3)
+                    ? &SRFragmentShaders[drawCall.ShaderMode - 1]
+                    : &FragmentShader;
+                PresentCmdBuf.bindShaders(DkStageFlag_GraphicsMask, {&VertexShader, frag});
+                boundShaderMode = drawCall.ShaderMode;
             }
 
             PresentCmdBuf.drawIndexed(DkPrimitive_Triangles, drawCall.Count, 1, indexBufferOffset, 0, 0);
@@ -872,12 +883,12 @@ void EndFrame(Color clearColor, int rotation)
 
 void WaitForFenceReady(dk::Fence& fence)
 {
-    DrawCalls.push_back({drawCallDirty_WaitFence, 0, 0, 0, DkScissor(), &fence});
+    DrawCalls.push_back({drawCallDirty_WaitFence, 0, 0, 0, 0, DkScissor(), &fence});
 }
 
 void SignalFence(dk::Fence& fence)
 {
-    DrawCalls.push_back({drawCallDirty_SignalFence, 0, 0, 0, DkScissor(), &fence});
+    DrawCalls.push_back({drawCallDirty_SignalFence, 0, 0, 0, 0, DkScissor(), &fence});
 }
 
 void IssueDrawCall(u32 texture, u32 count)
@@ -892,6 +903,8 @@ void IssueDrawCall(u32 texture, u32 count)
             dirty |= drawCallDirty_Texture;
         if (prevDrawCall.Sampler != CurSampler)
             dirty |= drawCallDirty_Sampler;
+        if (prevDrawCall.ShaderMode != CurScreenShader)
+            dirty |= drawCallDirty_Shader;
 
         if (prevDrawCall.Scissor.x != curScissor.x
             || prevDrawCall.Scissor.y != curScissor.y
@@ -916,7 +929,7 @@ void IssueDrawCall(u32 texture, u32 count)
     }
 
     if (dirty || lastWasFence)
-        DrawCalls.push_back({dirty, texture, CurSampler, count, curScissor, nullptr});
+        DrawCalls.push_back({dirty, texture, CurSampler, CurScreenShader, count, curScissor, nullptr});
     else
         DrawCalls[DrawCalls.size() - 1].Count += count;
 }
@@ -924,6 +937,13 @@ void IssueDrawCall(u32 texture, u32 count)
 void SetSampler(u32 sampler)
 {
     CurSampler = sampler;
+}
+
+void SetScreenShader(int mode)
+{
+    if (mode < 0) mode = 0;
+    if (mode > 3) mode = 3;
+    CurScreenShader = mode;
 }
 
 void DrawRectangle(u32 texIdx, 

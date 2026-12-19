@@ -46,7 +46,7 @@ target_include_directories(melonDS.elf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(melonDS.elf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/control.nacp
-                   COMMAND ${NACPTOOL} --create "MelonDS Switch Optimized" "Mystic99K" "3.0.2" ${CMAKE_BINARY_DIR}/control.nacp)
+                   COMMAND ${NACPTOOL} --create "MelonDS Switch Optimized" "Mystic99K" "3.1.0" ${CMAKE_BINARY_DIR}/control.nacp)
 
 make_directory(${CMAKE_BINARY_DIR}/romfs/shaders)
 
@@ -54,6 +54,9 @@ configure_file(${CMAKE_SOURCE_DIR}/icon/melon_128x128.png ${CMAKE_BINARY_DIR}/ro
 
 compile_shader(vert Default_vsh)
 compile_shader(frag Default_fsh)
+compile_shader(frag SR_SharpBilinear_fsh)
+compile_shader(frag SR_CAS_fsh)
+compile_shader(frag SR_EdgeXBR_fsh)
 
 compile_shader(vert ../../shaders/FullscreenQuad_vsh)
 compile_shader_instance(frag ../../shaders/ComposeBGOBJ_fsh ComposeBGOBJ_fsh "ComposeBGOBJ")

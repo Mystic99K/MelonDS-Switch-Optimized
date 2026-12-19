@@ -424,6 +424,7 @@ void DoGui(BoxGui::Frame& parent)
             DoCheckbox(settingsFrame, settingsSkewer, "Integer scaling", integerScaling);
             Config::IntegerScaling = integerScaling;
             DoCombobox(settingsFrame, settingsSkewer, "Filtering", "Nearest\0Linear\0", Config::Filtering);
+            DoCombobox(settingsFrame, settingsSkewer, "Super Resolution", "Off\0Sharp Bilinear\0CAS / FSR Sharpen\0Edge-Directed (xBR)\0", Config::SuperResolution);
         }
         Emulation::UpdateScreenLayout();
         break;

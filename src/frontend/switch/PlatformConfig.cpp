@@ -15,6 +15,7 @@ int ScreenLayout;
 int ScreenSwap;
 int ScreenSizing;
 int Filtering;
+int SuperResolution;
 int IntegerScaling;
 int ScreenAspectTop;
 int ScreenAspectBot;
@@ -59,6 +60,7 @@ ConfigEntry PlatformConfigFile[] =
     {"ScreenSwap",              0, &ScreenSwap,             0, NULL, 0},
     {"ScreenSizing",            0, &ScreenSizing,           0, NULL, 0},
     {"Filtering",               0, &Filtering,              1, NULL, 0},
+    {"SuperResolution",         0, &SuperResolution,        0, NULL, 0},
     {"IntegerScaling",          0, &IntegerScaling,         0, NULL, 0},
     {"ScreenAspectTop",         0, &ScreenAspectTop,        0, NULL, 0},
     {"ScreenAspectBot",         0, &ScreenAspectBot,        0, NULL, 0},

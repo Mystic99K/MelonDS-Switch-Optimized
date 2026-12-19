@@ -186,6 +186,7 @@ void EndFrame(Color clearColor, int rotation);
 void SkipTimestep();
 
 void SetSampler(u32 sampler);
+void SetScreenShader(int mode);
 
 void PushScissor(u32 x, u32 y, u32 w, u32 h);
 void PopScissor();

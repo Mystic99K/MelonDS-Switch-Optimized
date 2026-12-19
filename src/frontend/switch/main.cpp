@@ -695,6 +695,18 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
             UpdateScreenLayout();
             ShowToast("Screens Swapped");
         }
+        if (lrHeld && (keysDown & HidNpadButton_X))
+        {
+            Config::SuperResolution = (Config::SuperResolution + 1) % 4;
+            Config::Save();
+            static const char* srNames[] = {
+                "Super Resolution: Off",
+                "Super Resolution: Sharp Bilinear",
+                "Super Resolution: CAS / FSR",
+                "Super Resolution: Edge-Directed xBR"
+            };
+            ShowToast(srNames[Config::SuperResolution]);
+        }
         if (lrHeld && (keysDown & HidNpadButton_ZL))
         {
             EmuThreadPauseAndWait();
@@ -1092,7 +1104,8 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
     {
         int frontBuf = GPU::FrontBuffer;
         Gfx::WaitForFenceReady(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferReady[frontBuf]);
-        Gfx::SetSampler((Config::Filtering == 0 ? Gfx::sampler_Nearest : Gfx::sampler_Linear) | Gfx::sampler_ClampToEdge);
+        Gfx::SetSampler(((Config::SuperResolution > 0 || Config::Filtering != 0) ? Gfx::sampler_Linear : Gfx::sampler_Nearest) | Gfx::sampler_ClampToEdge);
+        Gfx::SetScreenShader(Config::SuperResolution);
         for (int i = 0; i < ScreensVisible; i++)
         {
             Gfx::DrawRectangle(FramebufferTextures[frontBuf][ScreenKinds[i]], 
@@ -1100,6 +1113,7 @@ void UpdateAndDraw(u64& keysDown, u64& keysUp)
                 ScreenPoints[i][2], ScreenPoints[i][3],
                 {0.f, 0.f}, {256.f, 192.f});
         }
+        Gfx::SetScreenShader(0);
         Gfx::SignalFence(((GPU2D::DekoRenderer*)GPU::GPU2D_Renderer.get())->FramebufferPresented[frontBuf]);
     }
 
