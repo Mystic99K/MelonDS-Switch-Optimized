@@ -44,6 +44,32 @@ Tested on real Nintendo Switch hardware in **Pokémon HeartGold / SoulSilver** w
   </tr>
 </table>
 
+> [!NOTE]
+> **Screenshot Quality:** All screenshots below were captured directly using the Nintendo Switch's built-in screenshot utility, which encodes images as lossy JPEG files. Live output on the Switch display is noticeably sharper and completely free of JPEG compression artifacts.
+
+---
+
+## Native 2x / 3x / 4x 3D Render Resolution
+
+Powered by the native Tegra X1 Maxwell hardware graphics pipeline (`deko3d`), 3D geometry renders directly at up to **4x native resolution (`1024×768`)** with instant, zero-reallocation live switching via **`L + R + X`** while keeping 2D layers and sprites pixel-crisp (captured uncapped):
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/render_res_2x.jpg" alt="2x Render Resolution (512x384)"><br>
+      <sub><b>2x Native (512×384) — 102.8 FPS</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/render_res_3x.jpg" alt="3x Render Resolution (768x576)"><br>
+      <sub><b>3x Native (768×576) — 119.6 FPS</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/render_res_4x.jpg" alt="4x Render Resolution (1024x768)"><br>
+      <sub><b>4x Native (1024×768) — 118.7 FPS</b></sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## UI & Themes Showcase
