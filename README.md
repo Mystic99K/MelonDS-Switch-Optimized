@@ -51,7 +51,7 @@ Tested on real Nintendo Switch hardware in **Pokémon HeartGold / SoulSilver** w
 
 ## Native 2x / 3x / 4x 3D Render Resolution
 
-Powered by the native Tegra X1 Maxwell hardware graphics pipeline (`deko3d`), 3D geometry renders directly at up to **4x native resolution (`1024×768`)** with instant, zero-reallocation live switching via **`L + R + X`** while keeping 2D layers and sprites pixel-crisp (captured uncapped):
+Powered by the native Tegra X1 Maxwell hardware graphics pipeline (`deko3d`), 3D geometry renders directly at up to **4x native resolution (`1024×768`)** with instant, zero-reallocation live switching via **`L + R + X`** while keeping 2D layers and sprites pixel-crisp. All three comparison screenshots below were captured in **Handheld Mode at Stock Clocks (`1020 / 307 / 1333 MHz`, uncapped FPS)**:
 
 <table>
   <tr>
