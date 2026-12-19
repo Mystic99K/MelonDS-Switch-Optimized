@@ -56,16 +56,16 @@ Powered by the native Tegra X1 Maxwell hardware graphics pipeline (`deko3d`), 3D
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/render_res_2x.jpg" alt="2x Render Resolution (512x384)"><br>
-      <sub><b>2x Native (512×384) — 102.8 FPS</b></sub>
+      <img src="docs/screenshots/render_res_1x.jpg" alt="1x Native (256x192) — No Upscaler"><br>
+      <sub><b>1x Native (256×192) — No Upscaler</b></sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/render_res_3x.jpg" alt="3x Render Resolution (768x576)"><br>
-      <sub><b>3x Native (768×576) — 119.6 FPS</b></sub>
+      <img src="docs/screenshots/render_res_4x.jpg" alt="4x Native (1024x768) — No Upscaler"><br>
+      <sub><b>4x Native (1024×768) — No Upscaler</b></sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/render_res_4x.jpg" alt="4x Render Resolution (1024x768)"><br>
-      <sub><b>4x Native (1024×768) — 118.7 FPS</b></sub>
+      <img src="docs/screenshots/render_res_4x_fsr.jpg" alt="4x Native (1024x768) + CAS / FSR Upscaler"><br>
+      <sub><b>4x Native (1024×768) + CAS / FSR Upscaler</b></sub>
     </td>
   </tr>
 </table>
